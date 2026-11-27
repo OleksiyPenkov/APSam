@@ -1,0 +1,86 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { addRecent, loadRecent, removeRecent, recentForPanel, serializeRecent, parseRecent, RECENT_LIMIT } from '../mod/apsam/lib/recent.js';
+
+const dflt = { mode: 'default', model: '', planner: '', executor: '' };
+const omp = (folder, preset) => ({ folder, agent: 'omp', preset, agyConfig: dflt });
+const agy = (folder, preset, agyConfig = dflt) => ({ folder, agent: 'agy', preset, agyConfig });
+
+const folders = (list) => list.map((e) => e.folder);
+
+test('addRecent puts the new entry first', () => {
+  const list = addRecent(addRecent([], omp('D:\\A', 'default')), omp('D:\\B', 'p1'));
+  assert.deepEqual(folders(list), ['D:\\B', 'D:\\A']);
+  assert.equal(list[0].preset, 'p1');
+});
+
+test('addRecent moves an existing folder, matching case-insensitively', () => {
+  let list = [];
+  for (const e of [omp('D:\\APS', 'default'), omp('D:\\B', 'x'), omp('d:\\aps\\', 'p2')]) list = addRecent(list, e);
+  assert.deepEqual(folders(list), ['d:\\aps', 'D:\\B']);
+  assert.equal(list[0].preset, 'p2');
+});
+
+test('addRecent stops at the limit', () => {
+  let list = [];
+  for (let i = 0; i <= 15; i++) list = addRecent(list, omp(`D:\\F${i}`, 'p'));
+  assert.equal(RECENT_LIMIT, 15);
+  assert.equal(list.length, 15);
+  assert.equal(list[0].folder, 'D:\\F15');
+  assert.equal(list[14].folder, 'D:\\F1');
+});
+
+test('addRecent stores an empty preset as default and keeps UNC paths', () => {
+  assert.equal(addRecent([], omp('D:\\A', ''))[0].preset, 'default');
+  assert.equal(addRecent([], omp('\\\\srv\\share\\proj\\', 'p'))[0].folder, '\\\\srv\\share\\proj');
+});
+
+test('addRecent ignores an invalid folder', () => {
+  const list = [omp('D:\\A', 'p')];
+  assert.deepEqual(addRecent(list, omp('D:\\x<y', 'p')), list);
+});
+
+test('removeRecent deletes the given index', () => {
+  let list = [];
+  for (const f of ['D:\\A', 'D:\\B', 'D:\\C']) list = addRecent(list, omp(f, 'p'));
+  assert.deepEqual(folders(removeRecent(list, 1)), ['D:\\C', 'D:\\A']);
+});
+
+test('loadRecent drops invalid and duplicate folders and cuts to the limit', () => {
+  const entries = [omp('D:\\A', 'p'), omp('', 'x'), omp('d:\\a', 'q')];
+  for (let i = 1; i <= 20; i++) entries.push(omp(`D:\\F${i}`, 'p'));
+  const list = loadRecent(entries);
+  assert.equal(list.length, 15);
+  assert.deepEqual([list[0].folder, list[0].preset, list[1].folder], ['D:\\A', 'p', 'D:\\F1']);
+});
+
+test('loadRecent skips invalid paths and unquotes', () => {
+  const list = loadRecent([omp('D:\\a|b', 'p'), omp('"D:\\My Docs"', 'q'), omp('D:\\A', 'r')]);
+  assert.deepEqual(folders(list), ['D:\\My Docs', 'D:\\A']);
+});
+
+test('agy entries keep a normalised model config, omp entries get default', () => {
+  let list = [];
+  list = addRecent(list, agy('D:\\A', 'Science', { mode: 'single', model: 'claude-opus-5-5-high', planner: '', executor: '' }));
+  list = addRecent(list, agy('D:\\B', 'Bare', { mode: 'orchestrator', model: '', planner: 'p', executor: '' }));
+  list = addRecent(list, agy('D:\\C', 'Orch', { mode: 'orchestrator', model: '', planner: 'gemini-4-neon-high', executor: 'gemini-4-hydrogen-high' }));
+  list = addRecent(list, { ...omp('D:\\D', 'Claude'), agyConfig: { mode: 'single', model: 'ignored', planner: '', executor: '' } });
+  assert.deepEqual(list.map((e) => e.agyConfig.mode), ['default', 'orchestrator', 'default', 'single']);
+  assert.equal(list[1].agyConfig.planner, 'gemini-4-neon-high');
+  assert.equal(list[3].agyConfig.model, 'claude-opus-5-5-high');
+  assert.equal(list[0].agent, 'omp');
+});
+
+test('recentForPanel hides folders that have an open space', () => {
+  const list = [omp('D:\\A', 'p'), omp('D:\\B', 'p')];
+  assert.deepEqual(folders(recentForPanel(list, ['d:\\a\\'])), ['D:\\B']);
+  assert.deepEqual(folders(recentForPanel(list, [''])), ['D:\\A', 'D:\\B']);
+});
+
+test('Recent JSON round-trips and rejects broken text', () => {
+  const list = addRecent(addRecent([], omp('D:\\A', 'p')), agy('D:\\Проекты', 'x', { mode: 'single', model: 'm', planner: '', executor: '' }));
+  assert.deepEqual(parseRecent(serializeRecent(list)), list);
+  assert.equal(parseRecent('not json'), null);
+  assert.equal(parseRecent('{"a":1}'), null);
+  assert.equal(parseRecent(null), null);
+});
