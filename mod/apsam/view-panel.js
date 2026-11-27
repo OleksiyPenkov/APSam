@@ -80,6 +80,25 @@ export class PanelView {
           cx.notify();
         })
         .child(text);
+    const menuButton = (id, text, color, onClick) =>
+      h_flex()
+        .id(id)
+        .h(24)
+        .px(10)
+        .items_center()
+        .rounded(6)
+        .border_1()
+        .border_color(t.input)
+        .bg(t.raised)
+        .text_color(color)
+        .cursor_pointer()
+        .hover((s) => s.bg(t.hover))
+        .on_click((_e, cx) => {
+          cx.stop_propagation();
+          onClick(cx);
+          cx.notify();
+        })
+        .child(text);
     return v_flex()
       .child(
         v_flex()
@@ -107,11 +126,17 @@ export class PanelView {
       .when(open, (el) =>
         el.child(
           h_flex()
-            .px(8)
-            .gap(4)
-            .text_size(11)
-            .child(action(`recent-tc-${i}`, "Open in Total Commander", (cx) => this.run(cx, () => openInTotalCommander(entry.folder))))
-            .child(action(`recent-rm-${i}`, "Remove", (cx) => this.run(cx, () => this.removeEntry(entry.folder)))),
+            .mx(8)
+            .mt(2)
+            .mb(4)
+            .p(4)
+            .gap(6)
+            .flex_wrap()
+            .rounded(6)
+            .bg(t.selected)
+            .text_size(12)
+            .child(menuButton(`recent-tc-${i}`, "Open in Total Commander", t.foreground, (cx) => this.run(cx, () => openInTotalCommander(entry.folder))))
+            .child(menuButton(`recent-rm-${i}`, "Remove", t.ansi1, (cx) => this.run(cx, () => this.removeEntry(entry.folder)))),
         ),
       );
   }
