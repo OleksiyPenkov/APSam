@@ -147,8 +147,12 @@ export class PanelView {
     return v_flex()
       .size_full()
       .min_h(0)
+      .bg(t.chrome)
+      .border_b(1)
+      .border_color(t.border)
       .px(6)
       .pt(6)
+      .pb(4)
       .gap(2)
       .text_size(12)
       .child(
