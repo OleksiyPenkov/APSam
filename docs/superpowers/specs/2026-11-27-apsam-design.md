@@ -107,7 +107,7 @@ sidebar (column)
     apsam               {"mod": "apsam", "props": {"view": "panel"}}    sized to its content, max about 220 px
     spaces              {"mod": "spaces"}  (shipped, unchanged)          weight 1
     agents              {"mod": "agents"}  (shipped, unchanged)          weight 1
-    quota               {"mod": "apsam", "props": {"view": "quota"}}    fixed height, about 140 px
+    quota               {"mod": "apsam", "props": {"view": "quota", "block": "quota"}}    resizes itself to fit all accounts (layout.resize, 80-420 px)
   sidebar-footer        workspace-chrome (unchanged)
 main, tabs, pane header: unchanged
 ```

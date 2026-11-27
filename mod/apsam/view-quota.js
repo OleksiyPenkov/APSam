@@ -1,7 +1,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { theme, window } from "herdr";
-import { createUsageStore, quotaRows, formatResetTime } from "./lib/quota.js";
+import { theme, window, props, run, settings } from "herdr";
+import { createUsageStore, quotaRows, formatResetTime, quotaPanelHeight } from "./lib/quota.js";
 import { ompUsage, agyQuotaReport } from "./adapter.js";
 
 const POLL_MS = 60000;
@@ -49,8 +49,28 @@ export class QuotaView {
       }
       this.error = errors.join(" ");
       this.busy = false;
+      this.fitBlock();
       cx.notify();
     });
+  }
+
+  rows(now) {
+    return [...(this.ompSnapshot ? quotaRows(this.ompSnapshot, now) : []), ...(this.agySnapshot ? quotaRows(this.agySnapshot, now) : [])];
+  }
+
+  fitBlock() {
+    const block = props()?.block;
+    if (!block || this.height === undefined) return;
+    const px = quotaPanelHeight(this.rows(Date.now()), this.error ? 1 : 0);
+    if (Math.abs(this.height - px) < 2 || px === this.requestedPx) return;
+    this.requestedPx = px;
+    run("layout.resize", { id: block, px });
+  }
+
+  measured(size) {
+    this.height = size.height / (Number(settings().zoom) || 1);
+    this.requestedPx = undefined;
+    this.fitBlock();
   }
 
   bandColor(band, t) {
@@ -77,8 +97,10 @@ export class QuotaView {
   render() {
     const t = theme();
     const now = Date.now();
-    const rows = [...(this.ompSnapshot ? quotaRows(this.ompSnapshot, now) : []), ...(this.agySnapshot ? quotaRows(this.agySnapshot, now) : [])];
+    const rows = this.rows(now);
     return v_flex()
+      .id("quota-root")
+      .on_size_change((size) => this.measured(size))
       .size_full()
       .min_h(0)
       .px(12)

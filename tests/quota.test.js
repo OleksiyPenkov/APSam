@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeUsage, createUsageStore, agyReport, quotaRows, formatResetTime } from '../mod/apsam/lib/quota.js';
+import { normalizeUsage, createUsageStore, agyReport, quotaRows, formatResetTime, quotaPanelHeight } from '../mod/apsam/lib/quota.js';
 
 // These tests catch invented headroom, leaked metadata, and misleading stale readings.
 test('quota conversion preserves zero, derives ratios, and does not invent missing limits', () => {
@@ -241,4 +241,14 @@ test('createUsageStore reads again one TTL after the read started', async () => 
 test('formatResetTime shows the local date and time', () => {
   assert.equal(formatResetTime(new Date(2026, 10, 27, 14, 5).getTime()), '2026-11-27 14:05');
   assert.equal(formatResetTime(null), '');
+});
+
+test('quotaPanelHeight fits every account and window line', () => {
+  const row = (windows, message = '') => ({ windows: Array.from({ length: windows }, () => ({})), message });
+  assert.equal(quotaPanelHeight([row(2), row(3), row(4)], 0), 288);
+  assert.equal(quotaPanelHeight([row(2), row(3), row(4)], 1), 308);
+  assert.equal(quotaPanelHeight([row(0, 'No usage limits were returned.')], 0), 80);
+  assert.equal(quotaPanelHeight([row(0, 'x'), row(0, 'y'), row(1)], 0), 36 + 6 * 20 + 12);
+  assert.equal(quotaPanelHeight([], 0), 80);
+  assert.equal(quotaPanelHeight(Array.from({ length: 10 }, () => row(4)), 0), 420);
 });

@@ -276,3 +276,15 @@ export function quotaRows(snapshot, now) {
     };
   });
 }
+
+const PANEL_LINE_PX = 20;
+const PANEL_HEAD_PX = 36;
+const PANEL_GAP_PX = 4;
+const PANEL_MIN_PX = 80;
+const PANEL_MAX_PX = 420;
+
+export function quotaPanelHeight(rows, extraLines) {
+  const lines = rows.reduce((sum, row) => sum + 1 + (row.windows.length > 0 ? row.windows.length : row.message ? 1 : 0), extraLines);
+  const px = PANEL_HEAD_PX + lines * PANEL_LINE_PX + rows.length * PANEL_GAP_PX;
+  return Math.min(PANEL_MAX_PX, Math.max(PANEL_MIN_PX, px));
+}
