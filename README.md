@@ -62,3 +62,9 @@ npm test
 ```
 
 The logic is in `mod/apsam/lib/` (plain ES modules, tested with `node --test`). `adapter.js` and the `view-*.js` files use the herdr API (`%USERPROFILE%\.config\herdr-app\herdr.d.ts`).
+
+## License
+
+Apache License 2.0, see `LICENSE`. Copyright 2026 Oleksiy Penkov.
+
+`layouts/apsam.json` is a modified copy of the `main` layout shipped with [herdr-app](https://github.com/herdrdev/herdr-app) (Apache License 2.0). The changes add the APSam panel and quota blocks to the sidebar.
