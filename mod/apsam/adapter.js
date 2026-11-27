@@ -1,6 +1,25 @@
-import { exec, readTextFile, writeTextFile, appHome, home, checking } from "herdr";
-import { joinPath } from "./lib/paths.js";
+import { exec, readTextFile, writeTextFile, appHome, home, checking, run, panes, focused, shared, setShared } from "herdr";
+import { joinPath, folderName, isDefaultPreset } from "./lib/paths.js";
 import { agyReport } from "./lib/quota.js";
+import { buildPresetOverlay, parsePresets, listPresets } from "./lib/presetConfig.js";
+import { parseAgyPresets, listAgyPresets, findAgyPreset, parseAgyPlugins, buildAgyPluginsManifest } from "./lib/agyPresets.js";
+import {
+  normalizeAgyConfig,
+  agyConfigSummaryLabel,
+  buildAgyOrchestratorSettingsJson,
+  agySessionSettingsFileName,
+  parseAgyModelsCache,
+  formatAgyModelsCache,
+  agyModelsAfterLoad,
+  parseAgyGlobalSettings,
+  formatAgyGlobalSummary,
+} from "./lib/agyModels.js";
+import { ompArgv, agyArgv, paneLabel } from "./lib/launch.js";
+import { addRecent, parseRecent, serializeRecent } from "./lib/recent.js";
+
+const LAST_KEY = "apsam.last";
+const RENAME_WAIT_MS = 2000;
+const RENAME_STEP_MS = 100;
 
 export function dataRoot() {
   return joinPath(appHome(), "apsam");
@@ -40,4 +59,123 @@ export async function agyQuotaReport(now) {
   } catch {
     return { provider: "agy", limits: [], error: "Antigravity quota state could not be read." };
   }
+}
+
+const ompConfigPath = () => homePath(".omp", "agent", "config.yml");
+const agyPresetsPath = () => homePath("AppData", "Local", "OmpLauncher", "agy-presets.json");
+const agyGlobalSettingsPath = () => homePath(".gemini", "antigravity-cli", "settings.json");
+const agyModelsCachePath = () => joinPath(dataRoot(), "agy-models.json");
+const recentPath = () => joinPath(dataRoot(), "recent.json");
+
+export async function readOmpPresets() {
+  const text = (await readText(ompConfigPath())) ?? "";
+  return { presets: listPresets(text), problem: parsePresets(text).problem };
+}
+
+export async function readAgyPresets() {
+  const text = await readText(agyPresetsPath());
+  if (text === null) return { presets: ["default"], problem: "" };
+  return { presets: listAgyPresets(text), problem: parseAgyPresets(text).problem };
+}
+
+export async function readAgyGlobalSummary() {
+  return formatAgyGlobalSummary(parseAgyGlobalSettings(await readText(agyGlobalSettingsPath())));
+}
+
+export async function readCachedAgyModels() {
+  return parseAgyModelsCache((await readText(agyModelsCachePath())) ?? "");
+}
+
+export async function fetchAgyModels(cached) {
+  let outcome;
+  try {
+    const result = await execCmd("agy", ["models"], 30000);
+    outcome = { code: result.code, stdout: result.stdout, error: result.code === 0 ? "" : result.stderr.trim() };
+  } catch (error) {
+    outcome = { code: -1, stdout: "", error: error.message };
+  }
+  const loaded = agyModelsAfterLoad(cached, outcome);
+  if (loaded.saveCache) await writeText(agyModelsCachePath(), formatAgyModelsCache(loaded.models));
+  return loaded;
+}
+
+export function readLast() {
+  return shared(LAST_KEY) ?? null;
+}
+
+export function writeLast(value) {
+  setShared(LAST_KEY, value);
+}
+
+export async function readRecentFile() {
+  return parseRecent(await readText(recentPath())) ?? [];
+}
+
+export async function writeRecentFile(list) {
+  await writeText(recentPath(), serializeRecent(list));
+}
+
+async function prepareOmp(choice) {
+  if (isDefaultPreset(choice.preset)) return ompArgv("default", "");
+  const name = choice.preset.trim();
+  const overlay = buildPresetOverlay((await readText(ompConfigPath())) ?? "", name);
+  if (overlay === "") throw new Error(`Model preset "${name}" not found`);
+  const path = joinPath(dataRoot(), "presets", `${name}.yml`);
+  await writeText(path, overlay);
+  return ompArgv(name, path);
+}
+
+async function prepareAgyPresetDir(preset) {
+  const doc = parseAgyPresets((await readText(agyPresetsPath())) ?? "");
+  if (!doc.editable) throw new Error(doc.problem);
+  const match = findAgyPreset(doc, preset);
+  if (!match) throw new Error(`Agy preset "${preset.trim()}" not found`);
+  const result = await execCmd("agy", ["plugin", "list", "--json"], 15000);
+  if (result.code !== 0) throw new Error(`agy plugin list failed (exit code ${result.code})`);
+  const installed = parseAgyPlugins(result.stdout).map((plugin) => plugin.dir);
+  const dir = joinPath(dataRoot(), "agy-presets", match.name);
+  await writeText(joinPath(dir, ".agents", "plugins.json"), buildAgyPluginsManifest(installed, match.plugins));
+  return dir;
+}
+
+async function prepareAgy(choice, models) {
+  const presetDir = isDefaultPreset(choice.preset) ? "" : await prepareAgyPresetDir(choice.preset);
+  const config = normalizeAgyConfig(choice.agyConfig);
+  let settingsFile = "";
+  if (config.mode === "orchestrator") {
+    const json = buildAgyOrchestratorSettingsJson(models, config);
+    settingsFile = joinPath(dataRoot(), "agy-settings", agySessionSettingsFileName(json));
+    await writeText(settingsFile, json);
+  }
+  return agyArgv({ preset: choice.preset, presetDir, model: config.mode === "single" ? config.model : "default", settingsFile });
+}
+
+export async function prepareLaunch(choice, models) {
+  const where = await execCmd("where", [choice.agent]);
+  if (where.code !== 0) throw new Error(`"${choice.agent}" was not found on PATH`);
+  const argv = choice.agent === "agy" ? await prepareAgy(choice, models) : await prepareOmp(choice);
+  const label = paneLabel(choice, choice.agent === "agy" ? agyConfigSummaryLabel(models, choice.agyConfig) : "");
+  return { argv, label };
+}
+
+function sleep(cx, ms) {
+  return new Promise((resolve) => cx.timer.after(ms, () => resolve()));
+}
+
+export async function launch(choice, target, models, cx) {
+  const { argv, label } = await prepareLaunch(choice, models);
+  const before = new Set(panes().map((p) => p.pane));
+  const folder = choice.folder;
+  if (target === "space") run("space.new", { name: folderName(folder), folder, argv, focus: true });
+  else if (target === "tab") run("tab.new", { space: focused()?.space, folder, argv, focus: true });
+  else run("terminal.open", { argv, folder, place: target });
+  for (let waited = 0; waited <= RENAME_WAIT_MS; waited += RENAME_STEP_MS) {
+    const added = panes().find((p) => !before.has(p.pane) && p.terminal);
+    if (added) {
+      run("pane.rename", { pane: added.pane, name: label });
+      break;
+    }
+    await sleep(cx, RENAME_STEP_MS);
+  }
+  await writeRecentFile(addRecent(await readRecentFile(), choice));
 }

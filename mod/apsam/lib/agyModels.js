@@ -285,3 +285,10 @@ export function formatAgyGlobalSummary(settings) {
   if (settings.model) return `Global: ${settings.model}`;
   return 'Uses global settings.json defaults';
 }
+
+export function agyModelsAfterLoad(cached, outcome) {
+  const models = outcome.code === 0 ? parseAgyModels(outcome.stdout) : [];
+  if (models.length > 0) return { models, error: '', saveCache: true };
+  const reason = outcome.error || (outcome.code === 0 ? 'no models in the output' : `exit ${outcome.code}`);
+  return { models: cached ?? [], error: `agy models failed: ${reason}`, saveCache: false };
+}

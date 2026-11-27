@@ -21,6 +21,7 @@ import {
   agySessionSettingsFileName,
   parseAgyGlobalSettings,
   formatAgyGlobalSummary,
+  agyModelsAfterLoad,
 } from '../mod/apsam/lib/agyModels.js';
 
 const m = (id, name) => ({ id, name });
@@ -198,4 +199,21 @@ test('parseAgyGlobalSettings and summary', () => {
   assert.equal(formatAgyGlobalSummary(parseAgyGlobalSettings('  ')), 'Uses global settings.json defaults');
   assert.equal(parseAgyGlobalSettings('[1]').error, 'Top-level JSON value must be an object');
   assert.match(formatAgyGlobalSummary(parseAgyGlobalSettings('{not valid json')), /^settings\.json error: /);
+});
+
+test('agyModelsAfterLoad uses fresh models and asks to save the cache', () => {
+  const result = agyModelsAfterLoad(null, { code: 0, stdout: 'a\tA\r\nb\tB\r\n', error: '' });
+  assert.deepEqual(result, { models: [m('a', 'A'), m('b', 'B')], error: '', saveCache: true });
+});
+
+test('agyModelsAfterLoad keeps the cache when agy models fails', () => {
+  assert.deepEqual(agyModelsAfterLoad([m('a', 'A')], { code: 1, stdout: '', error: '' }), { models: [m('a', 'A')], error: 'agy models failed: exit 1', saveCache: false });
+  assert.deepEqual(agyModelsAfterLoad(null, { code: -1, stdout: '', error: 'timed out' }), { models: [], error: 'agy models failed: timed out', saveCache: false });
+});
+
+test('agyModelsAfterLoad treats empty output as a failure', () => {
+  const result = agyModelsAfterLoad(null, { code: 0, stdout: 'Fetching available models...\r\n', error: '' });
+  assert.deepEqual(result.models, []);
+  assert.equal(result.saveCache, false);
+  assert.notEqual(result.error, '');
 });
