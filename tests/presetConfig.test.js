@@ -146,3 +146,8 @@ test('buildPresetOverlay quotes values that need it and copies extra lines', () 
   const config = lines('modelPresets:', '  X:', '    modelRoles:', "      default: 'odd: value #1'", '    serviceTier: flex');
   assert.equal(buildPresetOverlay(config, 'X'), lines('modelRoles:', '  default: "odd: value #1"', 'serviceTier: flex'));
 });
+
+test('buildPresetOverlay quotes global role names that need it', () => {
+  const config = lines('modelRoles:', '  default: a/b', '  "null": c/d', 'modelPresets:', '  X:', '    modelRoles:', '      default: x/y');
+  assert.equal(buildPresetOverlay(config, 'X'), lines('modelRoles:', '  default: x/y', '  "null": null'));
+});

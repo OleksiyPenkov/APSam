@@ -95,6 +95,7 @@ export function createUsageStore({ load, now = Date.now, ttlMs = 60000 }) {
   let forced = null;
 
   async function read(fresh) {
+    const startedAt = now();
     try {
       const data = normalizeUsage(await load(fresh));
       const previousAccounts = snapshot?.accounts ?? [];
@@ -122,7 +123,7 @@ export function createUsageStore({ load, now = Date.now, ttlMs = 60000 }) {
       if (!snapshot) throw new Error('Cannot read usage from omp. Check that omp usage works in a terminal.');
       snapshot = { ...snapshot, stale: true, error: 'Refresh failed. The last successful reading is shown; remaining quota may have changed.' };
     }
-    nextReadAt = now() + ttlMs;
+    nextReadAt = startedAt + ttlMs;
     return snapshot;
   }
 
@@ -237,6 +238,14 @@ function band(usedPercent) {
   if (usedPercent >= 90) return 'high';
   if (usedPercent >= 70) return 'warn';
   return 'ok';
+}
+
+const pad2 = (n) => String(n).padStart(2, '0');
+
+export function formatResetTime(resetsAt) {
+  if (resetsAt === null || resetsAt === undefined) return '';
+  const d = new Date(resetsAt);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
 function resetText(resetsAt, now) {

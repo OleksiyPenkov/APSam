@@ -1,4 +1,4 @@
-import { exec, readTextFile, writeTextFile, appHome, home, checking, run, panes, focused, shared, setShared } from "herdr";
+import { exec, readTextFile, writeTextFile, appHome, home, checking, run, panes, focused, shared, setShared, notify } from "herdr";
 import { joinPath, folderName, isDefaultPreset } from "./lib/paths.js";
 import { agyReport } from "./lib/quota.js";
 import { buildPresetOverlay, parsePresets, listPresets } from "./lib/presetConfig.js";
@@ -14,7 +14,7 @@ import {
   parseAgyGlobalSettings,
   formatAgyGlobalSummary,
 } from "./lib/agyModels.js";
-import { ompArgv, agyArgv, paneLabel, createLaunchLock } from "./lib/launch.js";
+import { ompArgv, agyArgv, paneLabel, createLaunchLock, findNewPane } from "./lib/launch.js";
 import { addRecent, parseRecent, serializeRecent } from "./lib/recent.js";
 import { importLauncherIni } from "./lib/launcherIni.js";
 import { parseInstallDir, tcPowerShellCommand } from "./lib/totalCommander.js";
@@ -191,6 +191,18 @@ function sleep(cx, ms) {
 
 const launchLock = createLaunchLock();
 
+async function renameNewPane(before, label, cx) {
+  for (let waited = 0; waited <= RENAME_WAIT_MS; waited += RENAME_STEP_MS) {
+    const added = findNewPane(before, panes());
+    if (added) {
+      run("pane.rename", { pane: added.pane, name: label });
+      return true;
+    }
+    await sleep(cx, RENAME_STEP_MS);
+  }
+  return false;
+}
+
 export function launch(choice, target, models, cx) {
   return launchLock.run(async () => {
     const { argv, label } = await prepareLaunch(choice, models);
@@ -199,14 +211,13 @@ export function launch(choice, target, models, cx) {
     if (target === "space") run("space.new", { name: folderName(folder), folder, argv, focus: true });
     else if (target === "tab") run("tab.new", { space: focused()?.space, folder, argv, focus: true });
     else run("terminal.open", { argv, folder, place: target });
-    for (let waited = 0; waited <= RENAME_WAIT_MS; waited += RENAME_STEP_MS) {
-      const added = panes().find((p) => !before.has(p.pane) && p.terminal);
-      if (added) {
-        run("pane.rename", { pane: added.pane, name: label });
-        break;
+    try {
+      if (!(await renameNewPane(before, label, cx))) {
+        notify({ title: "APSam", body: `Started ${label}, but its pane did not appear within 2 s, so it has no name.`, level: "warning" });
       }
-      await sleep(cx, RENAME_STEP_MS);
+      await writeRecentFile(addRecent(await readRecentFile(), choice));
+    } catch (error) {
+      notify({ title: "APSam", body: `Started ${label}, but Recent was not updated: ${error.message}`, level: "warning" });
     }
-    await writeRecentFile(addRecent(await readRecentFile(), choice));
   });
 }

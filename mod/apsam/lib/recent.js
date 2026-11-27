@@ -44,6 +44,14 @@ export function serializeRecent(list) {
   return JSON.stringify(list, null, 2) + '\n';
 }
 
+export function suggestFolders(list, text, limit = 5) {
+  const typed = String(text ?? '').trim().toLowerCase();
+  return list
+    .map((e) => e.folder)
+    .filter((folder) => folder.toLowerCase().includes(typed) && folder.toLowerCase() !== typed)
+    .slice(0, limit);
+}
+
 export function parseRecent(text) {
   if (text === null || text === undefined) return null;
   let root;

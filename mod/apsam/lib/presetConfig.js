@@ -249,7 +249,7 @@ export function buildPresetOverlay(configText, preset) {
   for (const { role, value } of match.roles) out.push(`  ${yamlScalar(role)}: ${yamlScalar(value)}`);
   const own = new Set(match.roles.map(({ role }) => role.toLowerCase()));
   for (const role of globalRoleNames(configText)) {
-    if (!own.has(role.toLowerCase())) out.push(`  ${role}: null`);
+    if (!own.has(role.toLowerCase())) out.push(`  ${yamlScalar(role)}: null`);
   }
   if (match.defaultThinking !== '') out.push(`${THINKING_KEY}: ${yamlScalar(match.defaultThinking)}`);
   out.push(...match.extra);

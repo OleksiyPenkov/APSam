@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addRecent, loadRecent, removeRecent, recentForPanel, serializeRecent, parseRecent, RECENT_LIMIT } from '../mod/apsam/lib/recent.js';
+import { addRecent, loadRecent, removeRecent, recentForPanel, serializeRecent, parseRecent, suggestFolders, RECENT_LIMIT } from '../mod/apsam/lib/recent.js';
 
 const dflt = { mode: 'default', model: '', planner: '', executor: '' };
 const omp = (folder, preset) => ({ folder, agent: 'omp', preset, agyConfig: dflt });
@@ -83,4 +83,12 @@ test('Recent JSON round-trips and rejects broken text', () => {
   assert.equal(parseRecent('not json'), null);
   assert.equal(parseRecent('{"a":1}'), null);
   assert.equal(parseRecent(null), null);
+});
+
+test('suggestFolders lists Recent folders that contain the typed text', () => {
+  const list = [omp('D:\\APS\\APSam', 'p'), omp('D:\\APS\\iLumo', 'p'), omp('D:\\Work', 'p')];
+  assert.deepEqual(suggestFolders(list, 'aps'), ['D:\\APS\\APSam', 'D:\\APS\\iLumo']);
+  assert.deepEqual(suggestFolders(list, 'd:\\aps\\apsam'), []);
+  assert.deepEqual(suggestFolders(list, ''), ['D:\\APS\\APSam', 'D:\\APS\\iLumo', 'D:\\Work']);
+  assert.deepEqual(suggestFolders(list, '', 2), ['D:\\APS\\APSam', 'D:\\APS\\iLumo']);
 });

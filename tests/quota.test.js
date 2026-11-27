@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeUsage, createUsageStore, agyReport, quotaRows } from '../mod/apsam/lib/quota.js';
+import { normalizeUsage, createUsageStore, agyReport, quotaRows, formatResetTime } from '../mod/apsam/lib/quota.js';
 
 // These tests catch invented headroom, leaked metadata, and misleading stale readings.
 test('quota conversion preserves zero, derives ratios, and does not invent missing limits', () => {
@@ -220,3 +220,25 @@ test('quotaRows names windows that share a period by their label', () => {
   assert.deepEqual(quotaRows({ accounts }, now)[0].windows.map((w) => w.label), ['5h Gemini', '5h Claude & GPT (shared)', '7d']);
 });
 
+test('createUsageStore reads again one TTL after the read started', async () => {
+  let now = 0;
+  let loads = 0;
+  const store = createUsageStore({
+    now: () => now,
+    ttlMs: 60000,
+    load: async () => {
+      loads += 1;
+      now += 3000;
+      return { reports: [] };
+    },
+  });
+  await store.get();
+  now = 60000;
+  await store.get();
+  assert.equal(loads, 2);
+});
+
+test('formatResetTime shows the local date and time', () => {
+  assert.equal(formatResetTime(new Date(2026, 10, 27, 14, 5).getTime()), '2026-11-27 14:05');
+  assert.equal(formatResetTime(null), '');
+});

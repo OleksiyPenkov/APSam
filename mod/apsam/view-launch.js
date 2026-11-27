@@ -3,6 +3,7 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { theme, props, closeOverlay, pickFolder, spaces, focused } from "herdr";
 import { normalizeFolder } from "./lib/paths.js";
 import { listedPreset } from "./lib/launch.js";
+import { suggestFolders } from "./lib/recent.js";
 import {
   defaultAgyConfig,
   normalizeAgyConfig,
@@ -20,6 +21,8 @@ import {
   readLast,
   writeLast,
   launch,
+  liveRecent,
+  readRecentFile,
 } from "./adapter.js";
 
 const TARGETS = [
@@ -67,9 +70,13 @@ export class LaunchView {
     this.mode = normalizeAgyConfig(start.agyConfig).mode;
     this.startConfig = normalizeAgyConfig(start.agyConfig);
     this.folderText = start.folder;
+    this.picked = start.folder;
+    this.showSuggest = false;
+    this.recent = [];
     this.folderInput = InputState.new({ value: start.folder, placeholder: "D:\\Projects\\Folder" });
     this.folderInput.on("change", (_e, cx) => {
       this.folderText = this.folderInput.value();
+      this.showSuggest = this.folderText !== this.picked;
       cx.notify();
     });
     this.folderInput.on("submit", (_e, cx) => this.submit(cx));
@@ -91,6 +98,7 @@ export class LaunchView {
       this.ompPreset = listedPreset(this.ompPresets.presets, this.ompPreset);
       this.agyPreset = listedPreset(this.agyPresets.presets, this.agyPreset);
       this.globalSummary = await readAgyGlobalSummary();
+      this.recent = await readRecentFile();
       cx.notify();
     });
     if (this.agent === "agy") this.loadModels(cx);
@@ -182,14 +190,51 @@ export class LaunchView {
     });
   }
 
+  setFolder(folder) {
+    this.picked = folder;
+    this.folderText = folder;
+    this.showSuggest = false;
+    this.folderInput.set_value(folder);
+  }
+
   browse(cx) {
     cx.spawn(async (cx) => {
       const folder = await pickFolder({ prompt: "Select" });
       if (!folder) return;
-      this.folderText = folder;
-      this.folderInput.set_value(folder);
+      this.setFolder(folder);
       cx.notify();
     });
+  }
+
+  suggestions() {
+    if (!this.showSuggest) return null;
+    const t = theme();
+    const folders = suggestFolders(liveRecent() ?? this.recent, this.folderText);
+    if (folders.length === 0) return null;
+    return v_flex()
+      .mt(4)
+      .p(4)
+      .rounded(8)
+      .border_1()
+      .border_color(t.input)
+      .bg(t.raised)
+      .children(
+        folders.map((folder, i) =>
+          div()
+            .id(`suggest-${i}`)
+            .px(8)
+            .py(3)
+            .rounded(6)
+            .truncate()
+            .cursor_pointer()
+            .hover((s) => s.bg(t.hover))
+            .on_click((_e, cx) => {
+              this.setFolder(folder);
+              cx.notify();
+            })
+            .child(folder),
+        ),
+      );
   }
 
   chip(id, text, selected, onClick, enabled = true) {
@@ -264,6 +309,7 @@ export class LaunchView {
     const presets = this.agent === "agy" ? this.agyPresets : this.ompPresets;
     const preset = this.agent === "agy" ? this.agyPreset : this.ompPreset;
     const folderError = this.folderError();
+    const suggest = this.suggestions();
     const spaceName = spaces().find((s) => s.id === focused()?.space)?.name ?? "";
     const button = (id, text, primary, enabled, action) =>
       h_flex()
@@ -308,6 +354,7 @@ export class LaunchView {
               .child(button("browse", "Browse", false, true, (cx) => this.browse(cx))),
           )
           .when(folderError !== "" && this.folderText !== "", (el) => el.child(div().pt(4).text_color(t.ansi3).child(folderError)))
+          .when(suggest !== null, (el) => el.child(suggest))
           .child(this.label("Agent"))
           .child(
             this.chips("agent", [["omp", "omp"], ["agy", "agy"]], this.agent, (agent, cx) => {

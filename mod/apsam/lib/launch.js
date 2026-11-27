@@ -45,6 +45,10 @@ export function listedPreset(presets, name) {
   return presets.find((p) => p.toLowerCase() === target) ?? DEFAULT_PRESET;
 }
 
+export function findNewPane(beforeIds, panes) {
+  return panes.find((p) => !beforeIds.has(p.pane) && p.terminal) ?? null;
+}
+
 export function createLaunchLock() {
   let running = false;
   return {

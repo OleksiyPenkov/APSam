@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ompArgv, agyArgv, paneLabel, pillText, listedPreset, createLaunchLock } from '../mod/apsam/lib/launch.js';
+import { ompArgv, agyArgv, paneLabel, pillText, listedPreset, createLaunchLock, findNewPane } from '../mod/apsam/lib/launch.js';
 
 const dflt = { mode: 'default', model: '', planner: '', executor: '' };
 const choice = (agent, preset, agyConfig = dflt) => ({ folder: 'D:\\APS', agent, preset, agyConfig });
@@ -82,4 +82,15 @@ test('createLaunchLock is released when a launch fails', async () => {
   const lock = createLaunchLock();
   await assert.rejects(lock.run(async () => { throw new Error('boom'); }), /boom/);
   assert.equal(lock.busy(), false);
+});
+
+test('findNewPane returns the first terminal pane that was not there before', () => {
+  const before = new Set(['p1']);
+  const panes = [
+    { pane: 'p1', terminal: 't1' },
+    { pane: 'p2', terminal: null },
+    { pane: 'p3', terminal: 't3' },
+  ];
+  assert.equal(findNewPane(before, panes).pane, 'p3');
+  assert.equal(findNewPane(new Set(['p1', 'p3']), panes), null);
 });

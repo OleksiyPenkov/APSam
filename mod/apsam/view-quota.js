@@ -1,23 +1,24 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme, window } from "herdr";
-import { createUsageStore, quotaRows } from "./lib/quota.js";
+import { createUsageStore, quotaRows, formatResetTime } from "./lib/quota.js";
 import { ompUsage, agyQuotaReport } from "./adapter.js";
 
 const POLL_MS = 60000;
+const TTL_MS = POLL_MS - 5000;
 const BAR_PX = 56;
 
-async function loadUsage(fresh) {
-  const raw = await ompUsage(fresh);
+async function loadAgyUsage() {
   const agy = await agyQuotaReport(Date.now());
-  if (agy) raw.reports = [...raw.reports, agy];
-  return raw;
+  return { reports: agy ? [agy] : [] };
 }
 
 export class QuotaView {
   init(cx) {
-    this.store = createUsageStore({ load: loadUsage });
-    this.snapshot = null;
+    this.ompStore = createUsageStore({ load: ompUsage, ttlMs: TTL_MS });
+    this.agyStore = createUsageStore({ load: loadAgyUsage, ttlMs: TTL_MS });
+    this.ompSnapshot = null;
+    this.agySnapshot = null;
     this.error = "";
     this.busy = false;
     this.refresh(cx, false);
@@ -34,12 +35,19 @@ export class QuotaView {
     this.busy = true;
     cx.notify();
     cx.spawn(async (cx) => {
+      const errors = [];
       try {
-        this.snapshot = await this.store.get(fresh);
-        this.error = this.snapshot.error ?? "";
+        this.ompSnapshot = await this.ompStore.get(fresh);
+        if (this.ompSnapshot.error) errors.push(this.ompSnapshot.error);
       } catch (error) {
-        this.error = error.message;
+        errors.push(error.message);
       }
+      try {
+        this.agySnapshot = await this.agyStore.get(fresh);
+      } catch (error) {
+        errors.push(error.message);
+      }
+      this.error = errors.join(" ");
       this.busy = false;
       cx.notify();
     });
@@ -63,12 +71,13 @@ export class QuotaView {
       .child(div().w(70).truncate().text_color(t.muted).child(w.label))
       .child(div().w(BAR_PX).h(4).rounded(2).bg(t.border).child(div().w(fill).h(4).rounded(2).bg(color)))
       .child(div().w(34).text_color(color).child(pct === null ? "?" : `${pct}%`))
-      .child(div().text_color(t.dim).child(`↻ ${w.resetText}`));
+      .child(div().id(`${key}-reset`).text_color(t.dim).when(w.resetsAt !== null, (el) => el.tooltip(`Resets ${formatResetTime(w.resetsAt)}`)).child(`↻ ${w.resetText}`));
   }
 
   render() {
     const t = theme();
-    const rows = this.snapshot ? quotaRows(this.snapshot, Date.now()) : [];
+    const now = Date.now();
+    const rows = [...(this.ompSnapshot ? quotaRows(this.ompSnapshot, now) : []), ...(this.agySnapshot ? quotaRows(this.agySnapshot, now) : [])];
     return v_flex()
       .size_full()
       .min_h(0)
