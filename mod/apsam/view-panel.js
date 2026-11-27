@@ -7,7 +7,7 @@ import { pillText } from "./lib/launch.js";
 import { agyConfigSummaryLabel } from "./lib/agyModels.js";
 import { readRecentFile, writeRecentFile, liveRecent, readCachedAgyModels, openInTotalCommander, launch } from "./adapter.js";
 
-const DIALOG = { mod: "apsam", kind: "dialog", width: 640, height: 600 };
+const DIALOG = { mod: "apsam", kind: "dialog", modal: true, width: 640, height: 600 };
 
 export function openLaunchDialog(prefill) {
   openOverlay({ ...DIALOG, props: prefill ? { view: "launch", prefill } : { view: "launch" } });

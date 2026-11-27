@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ompArgv, agyArgv, paneLabel, pillText } from '../mod/apsam/lib/launch.js';
+import { ompArgv, agyArgv, paneLabel, pillText, listedPreset, createLaunchLock } from '../mod/apsam/lib/launch.js';
 
 const dflt = { mode: 'default', model: '', planner: '', executor: '' };
 const choice = (agent, preset, agyConfig = dflt) => ({ folder: 'D:\\APS', agent, preset, agyConfig });
@@ -58,4 +58,28 @@ test('pillText shows agent and preset, plus the agy model label', () => {
   assert.equal(pillText(choice('omp', 'fast'), ''), 'omp · fast');
   assert.equal(pillText(choice('agy', 'default'), ''), 'agy · default');
   assert.equal(pillText(choice('agy', 'x'), 'Orch: Neon(H)/Hydrogen(H)'), 'agy · x · Orch: Neon(H)/Hydrogen(H)');
+});
+
+test('listedPreset maps a stored preset to the listed name or default', () => {
+  assert.equal(listedPreset(['default', 'Claude'], 'claude'), 'Claude');
+  assert.equal(listedPreset(['default'], 'fast'), 'default');
+  assert.equal(listedPreset(['default', 'GPT'], ''), 'default');
+});
+
+test('createLaunchLock refuses a second launch while one runs', async () => {
+  const lock = createLaunchLock();
+  let release;
+  const first = lock.run(() => new Promise((resolve) => (release = resolve)));
+  assert.equal(lock.busy(), true);
+  await assert.rejects(lock.run(async () => 'second'), /Another launch is running/);
+  release('first');
+  assert.equal(await first, 'first');
+  assert.equal(lock.busy(), false);
+  assert.equal(await lock.run(async () => 'third'), 'third');
+});
+
+test('createLaunchLock is released when a launch fails', async () => {
+  const lock = createLaunchLock();
+  await assert.rejects(lock.run(async () => { throw new Error('boom'); }), /boom/);
+  assert.equal(lock.busy(), false);
 });

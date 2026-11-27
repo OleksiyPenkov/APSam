@@ -14,7 +14,7 @@ import {
   parseAgyGlobalSettings,
   formatAgyGlobalSummary,
 } from "./lib/agyModels.js";
-import { ompArgv, agyArgv, paneLabel } from "./lib/launch.js";
+import { ompArgv, agyArgv, paneLabel, createLaunchLock } from "./lib/launch.js";
 import { addRecent, parseRecent, serializeRecent } from "./lib/recent.js";
 import { importLauncherIni } from "./lib/launcherIni.js";
 import { parseInstallDir, tcPowerShellCommand } from "./lib/totalCommander.js";
@@ -189,20 +189,24 @@ function sleep(cx, ms) {
   return new Promise((resolve) => cx.timer.after(ms, () => resolve()));
 }
 
-export async function launch(choice, target, models, cx) {
-  const { argv, label } = await prepareLaunch(choice, models);
-  const before = new Set(panes().map((p) => p.pane));
-  const folder = choice.folder;
-  if (target === "space") run("space.new", { name: folderName(folder), folder, argv, focus: true });
-  else if (target === "tab") run("tab.new", { space: focused()?.space, folder, argv, focus: true });
-  else run("terminal.open", { argv, folder, place: target });
-  for (let waited = 0; waited <= RENAME_WAIT_MS; waited += RENAME_STEP_MS) {
-    const added = panes().find((p) => !before.has(p.pane) && p.terminal);
-    if (added) {
-      run("pane.rename", { pane: added.pane, name: label });
-      break;
+const launchLock = createLaunchLock();
+
+export function launch(choice, target, models, cx) {
+  return launchLock.run(async () => {
+    const { argv, label } = await prepareLaunch(choice, models);
+    const before = new Set(panes().map((p) => p.pane));
+    const folder = choice.folder;
+    if (target === "space") run("space.new", { name: folderName(folder), folder, argv, focus: true });
+    else if (target === "tab") run("tab.new", { space: focused()?.space, folder, argv, focus: true });
+    else run("terminal.open", { argv, folder, place: target });
+    for (let waited = 0; waited <= RENAME_WAIT_MS; waited += RENAME_STEP_MS) {
+      const added = panes().find((p) => !before.has(p.pane) && p.terminal);
+      if (added) {
+        run("pane.rename", { pane: added.pane, name: label });
+        break;
+      }
+      await sleep(cx, RENAME_STEP_MS);
     }
-    await sleep(cx, RENAME_STEP_MS);
-  }
-  await writeRecentFile(addRecent(await readRecentFile(), choice));
+    await writeRecentFile(addRecent(await readRecentFile(), choice));
+  });
 }

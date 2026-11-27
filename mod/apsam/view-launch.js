@@ -2,6 +2,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { theme, props, closeOverlay, pickFolder, spaces, focused } from "herdr";
 import { normalizeFolder } from "./lib/paths.js";
+import { listedPreset } from "./lib/launch.js";
 import {
   defaultAgyConfig,
   normalizeAgyConfig,
@@ -87,6 +88,8 @@ export class LaunchView {
     cx.spawn(async (cx) => {
       this.ompPresets = await readOmpPresets();
       this.agyPresets = await readAgyPresets();
+      this.ompPreset = listedPreset(this.ompPresets.presets, this.ompPreset);
+      this.agyPreset = listedPreset(this.agyPresets.presets, this.agyPreset);
       this.globalSummary = await readAgyGlobalSummary();
       cx.notify();
     });
@@ -280,10 +283,9 @@ export class LaunchView {
       .id("apsam-launch")
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
-        if (e.key === "escape") {
-          closeOverlay(props()?.overlay);
-          cx.stop_propagation();
-        }
+        if (e.key !== "escape") return;
+        cx.stop_propagation();
+        if (!this.busy) closeOverlay(props()?.overlay);
       })
       .size_full()
       .min_h(0)
@@ -315,7 +317,7 @@ export class LaunchView {
           )
           .child(this.label(this.agent === "agy" ? "Plugin preset" : "Model preset"))
           .child(
-            this.chips("preset", presets.presets.map((p) => [p, p]), presets.presets.find((p) => p.toLowerCase() === preset.toLowerCase()) ?? "default", (p) => {
+            this.chips("preset", presets.presets.map((p) => [p, p]), preset, (p) => {
               if (this.agent === "agy") this.agyPreset = p;
               else this.ompPreset = p;
             }),

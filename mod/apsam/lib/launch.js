@@ -39,3 +39,24 @@ export function pillText(entry, modelLabel) {
   const label = String(modelLabel ?? '').trim();
   return label === '' ? base : base + DOT + label;
 }
+
+export function listedPreset(presets, name) {
+  const target = String(name ?? '').trim().toLowerCase();
+  return presets.find((p) => p.toLowerCase() === target) ?? DEFAULT_PRESET;
+}
+
+export function createLaunchLock() {
+  let running = false;
+  return {
+    busy: () => running,
+    async run(task) {
+      if (running) throw new Error('Another launch is running');
+      running = true;
+      try {
+        return await task();
+      } finally {
+        running = false;
+      }
+    },
+  };
+}
