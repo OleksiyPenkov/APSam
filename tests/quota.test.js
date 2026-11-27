@@ -252,3 +252,9 @@ test('quotaPanelHeight fits every account and window line', () => {
   assert.equal(quotaPanelHeight([], 0), 80);
   assert.equal(quotaPanelHeight(Array.from({ length: 10 }, () => row(4)), 0), 420);
 });
+
+test('quotaPanelHeight is the header height when folded', () => {
+  const rows = [{ windows: [{}, {}], message: '' }];
+  assert.equal(quotaPanelHeight(rows, 1, true), 36);
+  assert.equal(quotaPanelHeight([], 0, true), 36);
+});

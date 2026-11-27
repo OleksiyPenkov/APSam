@@ -1,12 +1,13 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { theme, window, props, run, settings } from "herdr";
+import { theme, window, props, run, settings, shared, setShared } from "herdr";
 import { createUsageStore, quotaRows, formatResetTime, quotaPanelHeight } from "./lib/quota.js";
 import { ompUsage, agyQuotaReport } from "./adapter.js";
 
 const POLL_MS = 60000;
 const TTL_MS = POLL_MS - 5000;
 const BAR_PX = 56;
+const FOLD_KEY = "apsam.quotaFolded";
 
 async function loadAgyUsage() {
   const agy = await agyQuotaReport(Date.now());
@@ -21,10 +22,22 @@ export class QuotaView {
     this.agySnapshot = null;
     this.error = "";
     this.busy = false;
-    this.refresh(cx, false);
+    if (!this.folded()) this.refresh(cx, false);
     cx.timer.every(POLL_MS, (cx) => {
-      if (window()?.visible) this.refresh(cx, false);
+      if (window()?.visible && !this.folded()) this.refresh(cx, false);
     });
+  }
+
+  folded() {
+    return shared(FOLD_KEY) === true;
+  }
+
+  toggleFold(cx) {
+    const fold = !this.folded();
+    setShared(FOLD_KEY, fold);
+    if (!fold) this.refresh(cx, false);
+    this.fitBlock();
+    cx.notify();
   }
 
   command(name, cx) {
@@ -61,7 +74,7 @@ export class QuotaView {
   fitBlock() {
     const block = props()?.block;
     if (!block || this.height === undefined) return;
-    const px = quotaPanelHeight(this.rows(Date.now()), this.error ? 1 : 0);
+    const px = quotaPanelHeight(this.rows(Date.now()), this.error ? 1 : 0, this.folded());
     if (Math.abs(this.height - px) < 2 || px === this.requestedPx) return;
     this.requestedPx = px;
     run("layout.resize", { id: block, px });
@@ -97,7 +110,12 @@ export class QuotaView {
   render() {
     const t = theme();
     const now = Date.now();
-    const rows = this.rows(now);
+    const folded = this.folded();
+    if (folded !== this.renderedFolded) {
+      this.renderedFolded = folded;
+      this.fitBlock();
+    }
+    const rows = folded ? [] : this.rows(now);
     return v_flex()
       .id("quota-root")
       .on_size_change((size) => this.measured(size))
@@ -113,20 +131,35 @@ export class QuotaView {
       .child(
         h_flex()
           .items_center()
-          .child(div().flex_1().text_size(12).text_color(t.muted).child("Quota"))
           .child(
-            div()
-              .id("quota-refresh")
-              .px(6)
-              .rounded(4)
+            h_flex()
+              .id("quota-fold")
+              .flex_1()
+              .gap(6)
+              .items_center()
               .cursor_pointer()
-              .text_color(this.busy ? t.dim : t.muted)
-              .hover((s) => s.bg(t.hover))
-              .on_click((_e, cx) => this.refresh(cx, true))
-              .child(this.busy ? "…" : "⟳"),
+              .text_size(12)
+              .text_color(t.muted)
+              .hover((s) => s.text_color(t.foreground))
+              .on_click((_e, cx) => this.toggleFold(cx))
+              .child(div().w(10).text_size(9).child(folded ? "▶" : "▼"))
+              .child("Quota"),
+          )
+          .when(!folded, (el) =>
+            el.child(
+              div()
+                .id("quota-refresh")
+                .px(6)
+                .rounded(4)
+                .cursor_pointer()
+                .text_color(this.busy ? t.dim : t.muted)
+                .hover((s) => s.bg(t.hover))
+                .on_click((_e, cx) => this.refresh(cx, true))
+                .child(this.busy ? "…" : "⟳"),
+            ),
           ),
       )
-      .when(this.error !== "", (el) => el.child(div().text_color(t.ansi3).child(this.error)))
+      .when(!folded && this.error !== "", (el) => el.child(div().text_color(t.ansi3).child(this.error)))
       .child(
         v_flex()
           .id("quota-rows")
