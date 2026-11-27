@@ -7,6 +7,7 @@ import { ompUsage, agyQuotaReport } from "./adapter.js";
 const POLL_MS = 60000;
 const TTL_MS = POLL_MS - 5000;
 const BAR_PX = 56;
+const BAR_COLORS = { ok: "#2e7d4f", warn: "#b07418", high: "#b3362b" };
 const FOLD_KEY = "apsam.quotaFolded";
 
 async function loadAgyUsage() {
@@ -93,6 +94,10 @@ export class QuotaView {
     return t.foreground;
   }
 
+  barColor(band, t) {
+    return BAR_COLORS[band] ?? t.dim;
+  }
+
   windowRow(w, key, t) {
     const pct = w.usedPercent;
     const fill = pct === null ? 0 : Math.round((BAR_PX * Math.min(100, Math.max(0, pct))) / 100);
@@ -102,7 +107,7 @@ export class QuotaView {
       .gap(6)
       .items_center()
       .child(div().w(70).truncate().text_color(t.muted).child(w.label))
-      .child(div().w(BAR_PX).h(4).rounded(2).bg(t.border).child(div().w(fill).h(4).rounded(2).bg(color)))
+      .child(div().w(BAR_PX).h(4).rounded(2).bg(t.border).child(div().w(fill).h(4).rounded(2).bg(this.barColor(w.band, t))))
       .child(div().w(34).text_color(color).child(pct === null ? "?" : `${pct}%`))
       .child(div().id(`${key}-reset`).text_color(t.dim).when(w.resetsAt !== null, (el) => el.tooltip(`Resets ${formatResetTime(w.resetsAt)}`)).child(`↻ ${w.resetText}`));
   }
