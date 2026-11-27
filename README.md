@@ -26,6 +26,8 @@ The script does not change `keys.json`, because any edit makes the whole file yo
 "ctrl-shift-n": { "command": "mod.open", "args": { "name": "apsam" } }
 ```
 
+The `apsam` layout keeps your theme and changes only the terminal background to `#0c0c0c` (the Windows Terminal PowerShell black): `"colors": { "background": "#0c0c0c" }` at the root of `layouts\apsam.json`. Remove or change that entry for another background.
+
 ## Use
 
 - **+ New agent** (top of the sidebar) or the command palette entry **APSam: New agent** opens the dialog. Enter in the folder field or **Launch** starts the agent.
