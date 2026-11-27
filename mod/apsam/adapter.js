@@ -16,8 +16,11 @@ import {
 } from "./lib/agyModels.js";
 import { ompArgv, agyArgv, paneLabel } from "./lib/launch.js";
 import { addRecent, parseRecent, serializeRecent } from "./lib/recent.js";
+import { importLauncherIni } from "./lib/launcherIni.js";
+import { parseInstallDir, tcPowerShellCommand } from "./lib/totalCommander.js";
 
 const LAST_KEY = "apsam.last";
+const RECENT_KEY = "apsam.recent";
 const RENAME_WAIT_MS = 2000;
 const RENAME_STEP_MS = 100;
 
@@ -34,6 +37,7 @@ export function readText(path) {
 }
 
 export async function writeText(path, text) {
+  if (checking()) return;
   const current = await readTextFile(path);
   if (current === text) return;
   await writeTextFile(path, text, current);
@@ -83,7 +87,9 @@ export async function readAgyGlobalSummary() {
 }
 
 export async function readCachedAgyModels() {
-  return parseAgyModelsCache((await readText(agyModelsCachePath())) ?? "");
+  const own = parseAgyModelsCache((await readText(agyModelsCachePath())) ?? "");
+  if (own) return own;
+  return parseAgyModelsCache((await readText(homePath("AppData", "Local", "OmpLauncher", "agy-models.json"))) ?? "");
 }
 
 export async function fetchAgyModels(cached) {
@@ -107,12 +113,33 @@ export function writeLast(value) {
   setShared(LAST_KEY, value);
 }
 
+export function liveRecent() {
+  return shared(RECENT_KEY) ?? null;
+}
+
 export async function readRecentFile() {
-  return parseRecent(await readText(recentPath())) ?? [];
+  const text = await readText(recentPath());
+  if (text !== null) return parseRecent(text) ?? [];
+  const { recent, last } = importLauncherIni(await readText(homePath("AppData", "Local", "OmpLauncher", "launcher.ini")));
+  await writeRecentFile(recent);
+  if (!readLast()) writeLast({ ...last, target: "space" });
+  return recent;
 }
 
 export async function writeRecentFile(list) {
   await writeText(recentPath(), serializeRecent(list));
+  setShared(RECENT_KEY, list);
+}
+
+export async function openInTotalCommander(folder) {
+  for (const root of ["HKCU", "HKLM"]) {
+    const query = await execCmd("reg", ["query", `${root}\\Software\\Ghisler\\Total Commander`, "/v", "InstallDir"]);
+    const dir = query.code === 0 ? parseInstallDir(query.stdout) : "";
+    if (dir === "") continue;
+    const started = await execCmd("powershell", ["-NoProfile", "-Command", tcPowerShellCommand(dir, folder)]);
+    if (started.code === 0) return;
+  }
+  throw new Error("Total Commander was not found");
 }
 
 async function prepareOmp(choice) {
