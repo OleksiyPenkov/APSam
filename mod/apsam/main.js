@@ -1,12 +1,17 @@
 import { View, div } from "gpui-kit";
 import { props, theme, nextCommand } from "herdr";
 import { QuotaView } from "./view-quota.js";
+import { LaunchView } from "./view-launch.js";
 
-const VIEWS = { quota: QuotaView };
+const VIEWS = { quota: QuotaView, launch: LaunchView };
+
+function viewName() {
+  return props()?.view ?? "launch";
+}
 
 export default class Apsam extends View {
   init(_props, cx) {
-    const Impl = VIEWS[props()?.view];
+    const Impl = VIEWS[viewName()];
     this.impl = Impl ? new Impl() : null;
     if (!this.impl) return;
     this.impl.init(cx);
@@ -20,7 +25,7 @@ export default class Apsam extends View {
   }
 
   render(cx) {
-    if (!this.impl) return div().p(8).text_color(theme().ansi1).child(`APSam: unknown view "${props()?.view}"`);
+    if (!this.impl) return div().p(8).text_color(theme().ansi1).child(`APSam: unknown view "${viewName()}"`);
     return this.impl.render(cx);
   }
 }
