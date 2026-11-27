@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "title": "APSam",
+  "palette": [
+    { "title": "APSam: New agent", "command": "apsam.new", "words": "launch omp agy" },
+    { "title": "APSam: Refresh quota", "command": "apsam.refresh-quota", "words": "usage limits" }
+  ]
+}

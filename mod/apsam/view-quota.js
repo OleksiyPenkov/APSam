@@ -1,0 +1,120 @@
+import { div } from "gpui-kit";
+import { v_flex, h_flex } from "gpui-base";
+import { theme, window } from "herdr";
+import { createUsageStore, quotaRows } from "./lib/quota.js";
+import { ompUsage, agyQuotaReport } from "./adapter.js";
+
+const POLL_MS = 60000;
+const BAR_PX = 56;
+
+async function loadUsage(fresh) {
+  const raw = await ompUsage(fresh);
+  const agy = await agyQuotaReport(Date.now());
+  if (agy) raw.reports = [...raw.reports, agy];
+  return raw;
+}
+
+export class QuotaView {
+  init(cx) {
+    this.store = createUsageStore({ load: loadUsage });
+    this.snapshot = null;
+    this.error = "";
+    this.busy = false;
+    this.refresh(cx, false);
+    cx.timer.every(POLL_MS, (cx) => {
+      if (window()?.visible) this.refresh(cx, false);
+    });
+  }
+
+  command(name, cx) {
+    if (name === "refresh-quota") this.refresh(cx, true);
+  }
+
+  refresh(cx, fresh) {
+    this.busy = true;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        this.snapshot = await this.store.get(fresh);
+        this.error = this.snapshot.error ?? "";
+      } catch (error) {
+        this.error = error.message;
+      }
+      this.busy = false;
+      cx.notify();
+    });
+  }
+
+  bandColor(band, t) {
+    if (band === "high") return t.ansi1;
+    if (band === "warn") return t.ansi3;
+    if (band === "unknown") return t.dim;
+    return t.foreground;
+  }
+
+  windowRow(w, key, t) {
+    const pct = w.usedPercent;
+    const fill = pct === null ? 0 : Math.round((BAR_PX * Math.min(100, Math.max(0, pct))) / 100);
+    const color = this.bandColor(w.band, t);
+    return h_flex()
+      .id(key)
+      .gap(6)
+      .items_center()
+      .child(div().w(70).truncate().text_color(t.muted).child(w.label))
+      .child(div().w(BAR_PX).h(4).rounded(2).bg(t.border).child(div().w(fill).h(4).rounded(2).bg(color)))
+      .child(div().w(34).text_color(color).child(pct === null ? "?" : `${pct}%`))
+      .child(div().text_color(t.dim).child(`↻ ${w.resetText}`));
+  }
+
+  render() {
+    const t = theme();
+    const rows = this.snapshot ? quotaRows(this.snapshot, Date.now()) : [];
+    return v_flex()
+      .size_full()
+      .min_h(0)
+      .px(12)
+      .py(6)
+      .gap(4)
+      .text_size(11.5)
+      .child(
+        h_flex()
+          .items_center()
+          .child(div().flex_1().text_size(12).text_color(t.muted).child("Quota"))
+          .child(
+            div()
+              .id("quota-refresh")
+              .px(6)
+              .rounded(4)
+              .cursor_pointer()
+              .text_color(this.busy ? t.dim : t.muted)
+              .hover((s) => s.bg(t.hover))
+              .on_click((_e, cx) => this.refresh(cx, true))
+              .child(this.busy ? "…" : "⟳"),
+          ),
+      )
+      .when(this.error !== "", (el) => el.child(div().text_color(t.ansi3).child(this.error)))
+      .child(
+        v_flex()
+          .id("quota-rows")
+          .flex_1()
+          .min_h(0)
+          .gap(4)
+          .overflow_y_scrollbar()
+          .children(
+            rows.map((row, r) =>
+              v_flex()
+                .gap(1)
+                .child(
+                  h_flex()
+                    .gap(6)
+                    .child(div().text_color(t.foreground).child(row.provider))
+                    .child(div().flex_1().truncate().text_color(t.dim).child(row.identity))
+                    .when(row.stale, (el) => el.child(div().text_color(t.ansi3).child("stale"))),
+                )
+                .when(row.windows.length === 0 && row.message !== "", (el) => el.child(div().text_color(t.dim).child(row.message)))
+                .children(row.windows.map((w, i) => this.windowRow(w, `q-${r}-${i}`, t))),
+            ),
+          ),
+      );
+  }
+}
