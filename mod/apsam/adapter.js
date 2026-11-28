@@ -18,6 +18,13 @@ import { ompArgv, agyArgv, paneLabel, createLaunchLock, findNewPane } from "./li
 import { addRecent, parseRecent, serializeRecent } from "./lib/recent.js";
 import { importLauncherIni } from "./lib/launcherIni.js";
 import { parseInstallDir, tcPowerShellCommand } from "./lib/totalCommander.js";
+import {
+  buildInitBrowserScript,
+  parseInitBrowserOutput,
+  buildListSubfoldersScript,
+  parseListSubfoldersOutput,
+  cleanPsError,
+} from "./lib/folderBrowser.js";
 
 const LAST_KEY = "apsam.last";
 const RECENT_KEY = "apsam.recent";
@@ -46,6 +53,20 @@ export async function writeText(path, text) {
 export async function execCmd(cmd, args, timeoutMs = 30000) {
   if (checking()) return { code: -1, stdout: "", stderr: "not run during herdr-app check" };
   return exec(cmd, args, { timeout: timeoutMs });
+}
+
+export async function initFolderBrowser(initialPath) {
+  if (checking()) return { roots: [], targetExists: false, listings: new Map() };
+  const result = await execCmd("powershell", ["-NoProfile", "-Command", buildInitBrowserScript(initialPath)], 15000);
+  if (result.code !== 0) throw new Error(cleanPsError(result.stderr) || "Could not load folders");
+  return parseInitBrowserOutput(result.stdout);
+}
+
+export async function listSubfolders(path) {
+  if (checking()) return { entries: [], truncated: false };
+  const result = await execCmd("powershell", ["-NoProfile", "-Command", buildListSubfoldersScript(path)], 15000);
+  if (result.code !== 0) throw new Error(cleanPsError(result.stderr) || `Cannot open ${path}`);
+  return parseListSubfoldersOutput(result.stdout);
 }
 
 export async function ompUsage(fresh) {
