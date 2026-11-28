@@ -9,6 +9,8 @@ omp 19.2 and agy 1.5.18 report their own status (working, blocked, done) to herd
 
 Design: `docs/superpowers/specs/2026-11-27-apsam-design.md`.
 
+![APSam New agent dialog](docs/screenshot-launch.png)
+
 ## Install
 
 Requirements: herdr-app 0.1.18 or later, `omp` and `agy` on `PATH`, Node 24 (only for the tests).
@@ -30,7 +32,7 @@ The `apsam` layout keeps your theme and changes only the terminal background to 
 
 ## Use
 
-- **+ New agent** (top of the sidebar) or the command palette entry **APSam: New agent** opens the dialog. Enter in the folder field or **Launch** starts the agent.
+- **+ New agent** (top of the sidebar) or the command palette entry **APSam: New agent** opens the dialog. Pick a folder in the tree or type a path and press Enter to open it, then click **Launch** to start the agent.
 - A **Recent** row opens the dialog with that row's choices. **▶** starts it at once as a new space. Right-click shows **Open in Total Commander** and **Remove**. A folder that has an open space does not show in Recent.
 - **Quota** refreshes every 60 s while the window is visible. **⟳** clears the omp usage cache and reads again. A failed read keeps the last values and marks them **stale**. Amber starts at 70 % used, red at 90 %. The panel grows to fit all accounts. Click the **Quota** header to fold it to one line; it stops polling while folded and reads again when unfolded.
 
