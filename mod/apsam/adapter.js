@@ -1,5 +1,5 @@
-import { exec, readTextFile, writeTextFile, appHome, home, checking, run, panes, focused, shared, setShared, notify } from "herdr";
-import { joinPath, folderName, isDefaultPreset } from "./lib/paths.js";
+import { exec, readTextFile, writeTextFile, appHome, home, checking, run, spaces, panes, focused, shared, setShared, notify } from "herdr";
+import { joinPath, isDefaultPreset } from "./lib/paths.js";
 import { agyReport } from "./lib/quota.js";
 import { buildPresetOverlay, parsePresets, listPresets } from "./lib/presetConfig.js";
 import { parseAgyPresets, listAgyPresets, findAgyPreset, parseAgyPlugins, buildAgyPluginsManifest } from "./lib/agyPresets.js";
@@ -14,7 +14,7 @@ import {
   parseAgyGlobalSettings,
   formatAgyGlobalSummary,
 } from "./lib/agyModels.js";
-import { ompArgv, agyArgv, paneLabel, createLaunchLock, findNewPane } from "./lib/launch.js";
+import { ompArgv, agyArgv, paneLabel, createLaunchLock, findNewPane, focusedLocalSpace, launchCommand } from "./lib/launch.js";
 import { addRecent, parseRecent, serializeRecent } from "./lib/recent.js";
 import { importLauncherIni } from "./lib/launcherIni.js";
 import { parseInstallDir, tcPowerShellCommand } from "./lib/totalCommander.js";
@@ -229,9 +229,8 @@ export function launch(choice, target, models, cx) {
     const { argv, label } = await prepareLaunch(choice, models);
     const before = new Set(panes().map((p) => p.pane));
     const folder = choice.folder;
-    if (target === "space") run("space.new", { name: folderName(folder), folder, argv, focus: true });
-    else if (target === "tab") run("tab.new", { space: focused()?.space, folder, argv, focus: true });
-    else run("terminal.open", { argv, folder, place: target });
+    const { command, args } = launchCommand({ target, folder, argv, localSpace: focusedLocalSpace(spaces(), focused()) });
+    run(command, args);
     try {
       if (!(await renameNewPane(before, label, cx))) {
         notify({ title: "APSam", body: `Started ${label}, but its pane did not appear within 2 s, so it has no name.`, level: "warning" });

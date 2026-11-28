@@ -2,7 +2,7 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, props, closeOverlay, spaces, focused } from "herdr";
 import { normalizeFolder } from "./lib/paths.js";
-import { listedPreset } from "./lib/launch.js";
+import { listedPreset, activeSpace, focusedLocalSpace, resolveLaunchTarget } from "./lib/launch.js";
 import { suggestFolders } from "./lib/recent.js";
 import {
   folderKey,
@@ -66,7 +66,7 @@ function initialChoice() {
     ompPreset: last.ompPreset ?? "default",
     agyPreset: last.agyPreset ?? "default",
     agyConfig: last.agyConfig ?? defaultAgyConfig(),
-    target: spaces().length > 0 ? last.target ?? "space" : "space",
+    target: resolveLaunchTarget(last.target, focusedLocalSpace(spaces(), focused())),
   };
 }
 
@@ -344,7 +344,7 @@ export class LaunchView {
   submit(cx) {
     if (!this.canLaunch()) return;
     const choice = this.choice();
-    const target = spaces().length === 0 ? "space" : this.target;
+    const target = resolveLaunchTarget(this.target, focusedLocalSpace(spaces(), focused()));
     this.busy = true;
     this.error = "";
     cx.notify();
@@ -599,10 +599,14 @@ export class LaunchView {
 
   render() {
     const t = theme();
-    const hasSpace = spaces().length > 0;
+    const currentSpace = activeSpace(spaces(), focused());
+    const localSpace = focusedLocalSpace(spaces(), focused());
+    const hasLocalSpace = localSpace !== null;
     const presets = this.agent === "agy" ? this.agyPresets : this.ompPresets;
     const preset = this.agent === "agy" ? this.agyPreset : this.ompPreset;
-    const spaceName = spaces().find((s) => s.id === focused()?.space)?.name ?? "";
+    const spaceName = localSpace?.name ?? "";
+    const shownTarget = resolveLaunchTarget(this.target, localSpace);
+    const remoteMachine = currentSpace?.machine ?? "";
     const button = (id, text, primary, enabled, action) =>
       h_flex()
         .id(id)
@@ -663,7 +667,8 @@ export class LaunchView {
               .when(presets.problem !== "", (el) => el.child(div().pt(4).text_color(t.ansi3).child(presets.problem)))
               .when(this.agent === "agy", (el) => el.child(this.agySection()))
               .child(this.label("Open as"))
-              .child(this.chips("target", TARGETS.map(([v, text]) => [v, v === "tab" && spaceName ? `New tab in ${spaceName}` : text]), hasSpace ? this.target : "space", (target) => (this.target = target), (v) => v === "space" || hasSpace)),
+              .child(this.chips("target", TARGETS.map(([v, text]) => [v, v === "tab" && spaceName ? `New tab in ${spaceName}` : text]), shownTarget, (target) => (this.target = target), (v) => v === "space" || hasLocalSpace))
+              .when(remoteMachine !== "", (el) => el.child(div().pt(4).text_size(11.5).text_color(t.dim).child(`Focused space is on ${remoteMachine}. New agents start on this computer.`))),
           )
           .when(this.error !== "", (el) => el.child(div().pt(8).text_color(t.ansi1).child(this.error)))
           .child(

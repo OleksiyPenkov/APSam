@@ -3,7 +3,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { theme, spaces, openOverlay } from "herdr";
 import { folderName } from "./lib/paths.js";
 import { recentForPanel, removeRecent } from "./lib/recent.js";
-import { pillText } from "./lib/launch.js";
+import { pillText, localSpaceFolders } from "./lib/launch.js";
 import { agyConfigSummaryLabel } from "./lib/agyModels.js";
 import { readRecentFile, writeRecentFile, liveRecent, readCachedAgyModels, openInTotalCommander, launch } from "./adapter.js";
 
@@ -143,7 +143,7 @@ export class PanelView {
 
   render() {
     const t = theme();
-    const rows = recentForPanel(this.list(), spaces().map((s) => s.folder));
+    const rows = recentForPanel(this.list(), localSpaceFolders(spaces()));
     return v_flex()
       .size_full()
       .min_h(0)

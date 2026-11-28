@@ -1,6 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ompArgv, agyArgv, paneLabel, pillText, listedPreset, createLaunchLock, findNewPane } from '../mod/apsam/lib/launch.js';
+import {
+  ompArgv,
+  agyArgv,
+  paneLabel,
+  pillText,
+  listedPreset,
+  createLaunchLock,
+  findNewPane,
+  activeSpace,
+  focusedLocalSpace,
+  localSpaceFolders,
+  resolveLaunchTarget,
+  launchCommand,
+} from '../mod/apsam/lib/launch.js';
 
 const dflt = { mode: 'default', model: '', planner: '', executor: '' };
 const choice = (agent, preset, agyConfig = dflt) => ({ folder: 'D:\\APS', agent, preset, agyConfig });
@@ -84,13 +97,89 @@ test('createLaunchLock is released when a launch fails', async () => {
   assert.equal(lock.busy(), false);
 });
 
-test('findNewPane returns the first terminal pane that was not there before', () => {
+test('findNewPane returns the first local terminal pane that was not there before', () => {
   const before = new Set(['p1']);
   const panes = [
     { pane: 'p1', terminal: 't1' },
     { pane: 'p2', terminal: null },
-    { pane: 'p3', terminal: 't3' },
+    { pane: 'workpc/p2', terminal: 'workpc/t2' },
+    { pane: 'p3', terminal: 'workpc/t3' },
+    { pane: 'workpc/p4', terminal: 't4' },
+    { pane: 'p5', terminal: 't5' },
   ];
-  assert.equal(findNewPane(before, panes).pane, 'p3');
-  assert.equal(findNewPane(new Set(['p1', 'p3']), panes), null);
+  assert.equal(findNewPane(before, panes).pane, 'p5');
+  assert.equal(findNewPane(new Set(['p1', 'p5']), panes), null);
+});
+
+test('activeSpace and focusedLocalSpace distinguish local and remote spaces', () => {
+  const local = { id: 'sp1', name: 'APSam', folder: 'D:\\Software\\APSam', machine: null, active: false };
+  const remote = { id: 'workpc/sp2', name: 'MultilayerLab', folder: 'D:\\MultilayerLab', machine: 'workpc', active: true };
+  const list = [local, remote];
+
+  assert.equal(activeSpace(list, { space: 'sp1' }), local);
+  assert.equal(activeSpace(list, null), remote);
+  assert.equal(activeSpace(list, { space: 'missing' }), remote);
+  assert.equal(activeSpace([], { space: 'sp1' }), null);
+
+  assert.equal(focusedLocalSpace(list, { space: 'sp1' }), local);
+  assert.equal(focusedLocalSpace(list, { space: 'workpc/sp2' }), null);
+  assert.equal(focusedLocalSpace(list, null), null);
+  assert.equal(focusedLocalSpace([], null), null);
+
+  const emptyMachine = { id: 'sp3', folder: 'D:\\A', machine: '', active: true };
+  const undefMachine = { id: 'sp4', folder: 'D:\\B', active: true };
+  assert.equal(focusedLocalSpace([emptyMachine], null), emptyMachine);
+  assert.equal(focusedLocalSpace([undefMachine], null), undefMachine);
+});
+
+test('localSpaceFolders excludes remote spaces', () => {
+  const list = [
+    { id: 'sp1', folder: 'D:\\LocalOne', machine: null },
+    { id: 'workpc/sp2', folder: 'D:\\RemoteOnly', machine: 'workpc' },
+    { id: 'sp3', folder: 'D:\\LocalTwo', machine: '' },
+  ];
+  assert.deepEqual(localSpaceFolders(list), ['D:\\LocalOne', 'D:\\LocalTwo']);
+  assert.deepEqual(localSpaceFolders(null), []);
+});
+
+test('resolveLaunchTarget keeps target when a local space is focused and falls back to space otherwise', () => {
+  const local = { id: 'sp1', machine: null };
+  for (const target of ['space', 'tab', 'right', 'down']) {
+    assert.equal(resolveLaunchTarget(target, local), target);
+  }
+  for (const target of ['space', 'tab', 'right', 'down']) {
+    assert.equal(resolveLaunchTarget(target, null), 'space');
+  }
+  assert.equal(resolveLaunchTarget('', local), 'space');
+  assert.equal(resolveLaunchTarget('unknown', local), 'space');
+});
+
+test('launchCommand targets this computer for space.new and uses local space for tab/splits', () => {
+  const local = { id: 'sp1', machine: null };
+  assert.deepEqual(launchCommand({ target: 'space', folder: 'D:\\APS', argv: ['omp'], localSpace: local }), {
+    command: 'space.new',
+    args: { name: 'APS', folder: 'D:\\APS', argv: ['omp'], machine: '', focus: true },
+  });
+  assert.deepEqual(launchCommand({ target: 'space', folder: 'D:\\APS', argv: ['omp'], localSpace: null }), {
+    command: 'space.new',
+    args: { name: 'APS', folder: 'D:\\APS', argv: ['omp'], machine: '', focus: true },
+  });
+  assert.deepEqual(launchCommand({ target: 'tab', folder: 'D:\\APS', argv: ['omp'], localSpace: local }), {
+    command: 'tab.new',
+    args: { space: 'sp1', folder: 'D:\\APS', argv: ['omp'], focus: true },
+  });
+  assert.deepEqual(launchCommand({ target: 'right', folder: 'D:\\APS', argv: ['omp'], localSpace: local }), {
+    command: 'terminal.open',
+    args: { argv: ['omp'], folder: 'D:\\APS', place: 'right' },
+  });
+  assert.deepEqual(launchCommand({ target: 'down', folder: 'D:\\APS', argv: ['omp'], localSpace: local }), {
+    command: 'terminal.open',
+    args: { argv: ['omp'], folder: 'D:\\APS', place: 'down' },
+  });
+  for (const target of ['tab', 'right', 'down']) {
+    assert.deepEqual(launchCommand({ target, folder: 'D:\\APS', argv: ['omp'], localSpace: null }), {
+      command: 'space.new',
+      args: { name: 'APS', folder: 'D:\\APS', argv: ['omp'], machine: '', focus: true },
+    });
+  }
 });

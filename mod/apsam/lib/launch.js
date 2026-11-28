@@ -1,4 +1,4 @@
-import { isDefaultPreset, DEFAULT_PRESET } from './paths.js';
+import { isDefaultPreset, DEFAULT_PRESET, folderName } from './paths.js';
 
 const DOT = ' · ';
 
@@ -45,8 +45,46 @@ export function listedPreset(presets, name) {
   return presets.find((p) => p.toLowerCase() === target) ?? DEFAULT_PRESET;
 }
 
+function isLocalId(id) {
+  return typeof id === 'string' && id !== '' && !id.includes('/');
+}
+
+export function activeSpace(spaceList, focus) {
+  const list = spaceList ?? [];
+  if (focus?.space) {
+    const match = list.find((s) => s.id === focus.space);
+    if (match) return match;
+  }
+  return list.find((s) => s.active) ?? null;
+}
+
+export function focusedLocalSpace(spaceList, focus) {
+  const current = activeSpace(spaceList, focus);
+  return current && !current.machine ? current : null;
+}
+
+export function localSpaceFolders(spaceList) {
+  return (spaceList ?? []).filter((s) => !s.machine).map((s) => s.folder);
+}
+
+export function resolveLaunchTarget(target, localSpace) {
+  if (target === 'tab' || target === 'right' || target === 'down') return localSpace ? target : 'space';
+  return 'space';
+}
+
+export function launchCommand({ target, folder, argv, localSpace }) {
+  const effective = resolveLaunchTarget(target, localSpace);
+  if (effective === 'space') {
+    return { command: 'space.new', args: { name: folderName(folder), folder, argv, machine: '', focus: true } };
+  }
+  if (effective === 'tab') {
+    return { command: 'tab.new', args: { space: localSpace.id, folder, argv, focus: true } };
+  }
+  return { command: 'terminal.open', args: { argv, folder, place: effective } };
+}
+
 export function findNewPane(beforeIds, panes) {
-  return panes.find((p) => !beforeIds.has(p.pane) && p.terminal) ?? null;
+  return panes.find((p) => !beforeIds.has(p.pane) && isLocalId(p.pane) && isLocalId(p.terminal)) ?? null;
 }
 
 export function createLaunchLock() {
