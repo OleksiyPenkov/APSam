@@ -205,6 +205,19 @@
           "content": {
             "mod": "workspace-status"
           }
+        },
+        {
+          "id": "ctrl-c-guard",
+          "type": "block",
+          "size": {
+            "px": 0
+          },
+          "content": {
+            "mod": "apsam",
+            "props": {
+              "view": "guard"
+            }
+          }
         }
       ]
     }

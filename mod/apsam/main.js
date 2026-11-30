@@ -1,10 +1,11 @@
 import { View, div } from "gpui-kit";
-import { props, theme, nextCommand } from "herdr";
+import { props, theme, nextCommand, checking } from "herdr";
 import { QuotaView } from "./view-quota.js";
 import { LaunchView } from "./view-launch.js";
 import { PanelView } from "./view-panel.js";
+import { CtrlCGuardView } from "./view-ctrl-c-guard.js";
 
-const VIEWS = { quota: QuotaView, launch: LaunchView, panel: PanelView };
+const VIEWS = { quota: QuotaView, launch: LaunchView, panel: PanelView, guard: CtrlCGuardView };
 
 function viewName() {
   return props()?.view ?? "launch";
@@ -16,11 +17,11 @@ export default class Apsam extends View {
     this.impl = Impl ? new Impl() : null;
     if (!this.impl) return;
     this.impl.init(cx);
+    if (!this.impl.command || checking()) return;
     cx.spawn(async (cx) => {
       for (;;) {
         const name = await nextCommand();
-        this.impl.command?.(name, cx);
-        cx.notify();
+        if (this.impl.command(name, cx) !== false) cx.notify();
       }
     });
   }

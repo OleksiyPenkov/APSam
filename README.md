@@ -4,6 +4,7 @@ APSam is a mod for herdr-app (Herdr 2). herdr-app shows your agent terminals in 
 
 - **Recent and New agent:** start omp or agy in a folder with an omp model preset, an agy plugin preset and an agy model (Default, Single or Orchestrator). The agent opens as a new space, a new tab or a split pane.
 - **Quota:** the used part of each provider limit, with the reset time.
+- **Ctrl+C guard:** in a terminal pane, `Ctrl+C` copies selected text, is ignored when `agy` runs without a selection, and forwards `ctrl+c` via `hc` in PowerShell and other programs.
 
 omp 19.2 and agy 1.5.18 report their own status (working, blocked, done) to herdr, so the herdr **Agents** list shows when an agent waits for you.
 
@@ -20,9 +21,9 @@ powershell -NoProfile -File tools\install.ps1
 herdr-app do layout.switch '{"name":"apsam"}'
 ```
 
-The script copies `mod\apsam` to `%USERPROFILE%\.config\herdr-app\mods\apsam` and `layouts\apsam.json` to `%USERPROFILE%\.config\herdr-app\layouts\`, then runs `herdr-app check`. Exit code 0 means the mod loads. Run it again after each update. To go back to the default layout: `herdr-app do layout.switch '{"name":"main"}'`.
+The script copies `mod\apsam` to `%USERPROFILE%\.config\herdr-app\mods\apsam` and `layouts\apsam.json` to `%USERPROFILE%\.config\herdr-app\layouts\`, adds `"ctrl-c": "apsam.ctrl-c"` to the `terminal` section of `%USERPROFILE%\.config\herdr-app\keys.json`, and runs `herdr-app check`. Exit code 0 means the mod loads. Run it again after each update. To go back to the default layout: `herdr-app do layout.switch '{"name":"main"}'`.
 
-The script does not change `keys.json`, because any edit makes the whole file yours and stops herdr from adding new default shortcuts. To get a key for the dialog, add this to the `global` section yourself:
+Editing `keys.json` makes the whole file yours and stops herdr from adding new default shortcuts. `install.ps1` updates only `terminal.ctrl-c` when it is unset (or set to `ctrl-c-guard.handle`), and skips writing if `keys.json` does not exist yet. To get a key for the New agent dialog, add this to the `global` section yourself:
 
 ```json
 "ctrl-shift-n": { "command": "mod.open", "args": { "name": "apsam" } }
