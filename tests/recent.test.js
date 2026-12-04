@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addRecent, loadRecent, removeRecent, recentForPanel, serializeRecent, parseRecent, suggestFolders, RECENT_LIMIT } from '../mod/apsam/lib/recent.js';
+import { addRecent, loadRecent, removeRecent, serializeRecent, parseRecent, suggestFolders, RECENT_LIMIT } from '../mod/apsam/lib/recent.js';
 
 const dflt = { mode: 'default', model: '', planner: '', executor: '' };
 const omp = (folder, preset) => ({ folder, agent: 'omp', preset, agyConfig: dflt });
@@ -69,12 +69,6 @@ test('agy entries keep a normalised model config, omp entries get default', () =
   assert.equal(list[1].agyConfig.planner, 'gemini-4-neon-high');
   assert.equal(list[3].agyConfig.model, 'claude-opus-5-5-high');
   assert.equal(list[0].agent, 'omp');
-});
-
-test('recentForPanel hides folders that have an open space', () => {
-  const list = [omp('D:\\A', 'p'), omp('D:\\B', 'p')];
-  assert.deepEqual(folders(recentForPanel(list, ['d:\\a\\'])), ['D:\\B']);
-  assert.deepEqual(folders(recentForPanel(list, [''])), ['D:\\A', 'D:\\B']);
 });
 
 test('Recent JSON round-trips and rejects broken text', () => {

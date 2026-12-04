@@ -34,7 +34,7 @@ The `apsam` layout keeps your theme and changes only the terminal background to 
 ## Use
 
 - **+ New agent** (top of the sidebar) or the command palette entry **APSam: New agent** opens the dialog. Pick a folder in the tree or type a path and press Enter to open it, then click **Launch** to start the agent.
-- A **Recent** row opens the dialog with that row's choices. **▶** starts it at once as a new space. Right-click shows **Open in Total Commander** and **Remove**. A folder that has an open space does not show in Recent.
+- A **Recent** row opens the dialog with that row's choices. **▶** starts it at once as a new space. Right-click shows **Open in Total Commander** and **Remove**.
 - **Quota** refreshes every 60 s while the window is visible. **⟳** clears the omp usage cache and reads again. A failed read keeps the last values and marks them **stale**. Amber starts at 70 % used, red at 90 %. The panel grows to fit all accounts. Click the **Quota** header to fold it to one line; it stops polling while folded and reads again when unfolded.
 
 On the first start APSam imports the Recent list and the last choices from OmpLauncher (`%LOCALAPPDATA%\OmpLauncher\launcher.ini`). OmpLauncher files are only read.

@@ -1,13 +1,13 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { theme, spaces, openOverlay } from "herdr";
+import { theme, openOverlay } from "herdr";
 import { folderName } from "./lib/paths.js";
-import { recentForPanel, removeRecent } from "./lib/recent.js";
-import { pillText, localSpaceFolders } from "./lib/launch.js";
+import { removeRecent } from "./lib/recent.js";
+import { pillText } from "./lib/launch.js";
 import { agyConfigSummaryLabel } from "./lib/agyModels.js";
 import { readRecentFile, writeRecentFile, liveRecent, readCachedAgyModels, openInTotalCommander, launch } from "./adapter.js";
 
-const DIALOG = { mod: "apsam", kind: "dialog", modal: true, width: 960, height: 620 };
+const DIALOG = { mod: "apsam", kind: "dialog", modal: true, width: 920, height: 560 };
 
 export function openLaunchDialog(prefill) {
   openOverlay({ ...DIALOG, props: prefill ? { view: "launch", prefill } : { view: "launch" } });
@@ -143,7 +143,7 @@ export class PanelView {
 
   render() {
     const t = theme();
-    const rows = recentForPanel(this.list(), localSpaceFolders(spaces()));
+    const rows = this.list();
     return v_flex()
       .size_full()
       .min_h(0)

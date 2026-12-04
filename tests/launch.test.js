@@ -10,7 +10,6 @@ import {
   findNewPane,
   activeSpace,
   focusedLocalSpace,
-  localSpaceFolders,
   resolveLaunchTarget,
   launchCommand,
 } from '../mod/apsam/lib/launch.js';
@@ -130,16 +129,6 @@ test('activeSpace and focusedLocalSpace distinguish local and remote spaces', ()
   const undefMachine = { id: 'sp4', folder: 'D:\\B', active: true };
   assert.equal(focusedLocalSpace([emptyMachine], null), emptyMachine);
   assert.equal(focusedLocalSpace([undefMachine], null), undefMachine);
-});
-
-test('localSpaceFolders excludes remote spaces', () => {
-  const list = [
-    { id: 'sp1', folder: 'D:\\LocalOne', machine: null },
-    { id: 'workpc/sp2', folder: 'D:\\RemoteOnly', machine: 'workpc' },
-    { id: 'sp3', folder: 'D:\\LocalTwo', machine: '' },
-  ];
-  assert.deepEqual(localSpaceFolders(list), ['D:\\LocalOne', 'D:\\LocalTwo']);
-  assert.deepEqual(localSpaceFolders(null), []);
 });
 
 test('resolveLaunchTarget keeps target when a local space is focused and falls back to space otherwise', () => {

@@ -1,8 +1,8 @@
-import { div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
+import { div, svg, image } from "gpui-kit";
+import { v_flex, h_flex, InputState, Input, ScrollHandle, Popup, h_resizable, resizable_panel } from "gpui-base";
 import { theme, props, closeOverlay, spaces, focused } from "herdr";
-import { normalizeFolder } from "./lib/paths.js";
-import { listedPreset, activeSpace, focusedLocalSpace, resolveLaunchTarget } from "./lib/launch.js";
+import { normalizeFolder, folderName } from "./lib/paths.js";
+import { listedPreset, activeSpace, focusedLocalSpace, resolveLaunchTarget, paneLabel } from "./lib/launch.js";
 import { suggestFolders } from "./lib/recent.js";
 import {
   folderKey,
@@ -36,16 +36,20 @@ import {
 } from "./adapter.js";
 
 const TARGETS = [
-  ["space", "New space"],
-  ["tab", "New tab"],
-  ["right", "Split right"],
-  ["down", "Split down"],
+  ["space", "New space", "plus"],
+  ["tab", "New tab", "layers"],
+  ["right", "Split right", "panel-right"],
+  ["down", "Split down", "panel-bottom"],
 ];
 const MODES = [
   ["default", "Default"],
   ["single", "Single"],
   ["orchestrator", "Orchestrator"],
 ];
+const EFFORT_SHORT = { medium: "Med", minimal: "Min", extra: "XHigh" };
+
+const effortLabel = (variant) => EFFORT_SHORT[String(variant.effort ?? "").toLowerCase()] ?? (variant.effort || variant.name);
+const chromeIcon = (name) => `mods/workspace-chrome/${name}.svg`;
 
 function initialChoice() {
   const prefill = props()?.prefill;
@@ -82,8 +86,19 @@ export class LaunchView {
     this.folderText = start.folder;
     this.picked = start.folder;
     this.showSuggest = false;
+    this.inputFocused = false;
+    this.openMenu = null;
+    this.closedMenu = null;
     this.recent = [];
     this.folderInput = InputState.new({ value: start.folder, placeholder: "D:\\Projects\\Folder" });
+    this.folderInput.on("focus", (_e, cx) => {
+      this.inputFocused = true;
+      cx.notify();
+    });
+    this.folderInput.on("blur", (_e, cx) => {
+      this.inputFocused = false;
+      cx.notify();
+    });
     this.folderInput.on("change", (_e, cx) => {
       this.folderText = this.folderInput.value();
       this.showSuggest = this.folderText !== this.picked;
@@ -91,6 +106,7 @@ export class LaunchView {
     });
     this.folderInput.on("submit", (_e, cx) => this.navigate(this.folderInput.value(), "new", cx));
     this.handle = cx.focus_handle();
+    this.handle.focus();
     this.ompPresets = { presets: ["default"], problem: "" };
     this.agyPresets = { presets: ["default"], problem: "" };
     this.globalSummary = "";
@@ -123,6 +139,27 @@ export class LaunchView {
     });
     this.initBrowser(cx, start.folder);
     if (this.agent === "agy") this.loadModels(cx);
+  }
+
+  closeMenu(id = null) {
+    this.openMenu = null;
+    if (id) this.closedMenu = { id, at: Date.now() };
+  }
+
+  toggleMenu(id, cx) {
+    if (this.openMenu === id) {
+      this.openMenu = null;
+      this.closedMenu = null;
+      cx.notify();
+      return;
+    }
+    if (this.closedMenu && this.closedMenu.id === id && Date.now() - this.closedMenu.at < 250) {
+      this.closedMenu = null;
+      return;
+    }
+    this.closedMenu = null;
+    this.openMenu = id;
+    cx.notify();
   }
 
   initBrowser(cx, initialFolder) {
@@ -368,97 +405,246 @@ export class LaunchView {
     this.folderInput.set_value(folder);
   }
 
-  suggestions() {
-    if (!this.showSuggest) return null;
-    const t = theme();
-    const folders = suggestFolders(liveRecent() ?? this.recent, this.folderText);
-    if (folders.length === 0) return null;
-    return v_flex()
-      .p(4)
+  segmented(id, items, selected, onPick, t) {
+    return h_flex()
+      .p(2)
+      .gap(2)
       .rounded(8)
       .border_1()
-      .border_color(t.input)
-      .bg(t.raised)
+      .border_color(t.border)
+      .bg(t.background)
       .children(
-        folders.map((folder, i) =>
-          div()
-            .id(`suggest-${i}`)
-            .px(8)
-            .py(3)
+        items.map(([value, text], i) => {
+          const on = value === selected;
+          return div()
+            .id(`${id}-${i}`)
+            .px(10)
+            .py(4)
             .rounded(6)
-            .truncate()
+            .text_size(12)
             .cursor_pointer()
-            .hover((s) => s.bg(t.hover))
-            .on_click((_e, cx) => this.navigate(folder, "new", cx))
-            .child(folder),
+            .when(on, (el) => el.bg(t.raised).border_1().border_color(t.border).text_color(t.foreground).font_medium())
+            .when(!on, (el) => el.text_color(t.muted).hover((s) => s.text_color(t.foreground)))
+            .on_click((_e, cx) => {
+              onPick(value, cx);
+              cx.notify();
+            })
+            .child(text);
+        }),
+      );
+  }
+
+  dropdown(menuId, label, items, selected, onPick, t, width = 220) {
+    const open = this.openMenu === menuId;
+    const trigger = h_flex()
+      .id(`dd-${menuId}`)
+      .w_full()
+      .h(30)
+      .px(10)
+      .gap(8)
+      .items_center()
+      .justify_between()
+      .rounded(7)
+      .border_1()
+      .border_color(open ? t.accent : t.input)
+      .bg(t.raised)
+      .cursor_pointer()
+      .hover((s) => s.bg(t.hover))
+      .on_click((_e, cx) => this.toggleMenu(menuId, cx))
+      .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(label))
+      .child(svg("mods/apsam/chevron-down.svg").size(12).flex_none().text_color(t.muted));
+    return Popup.new(`pop-${menuId}`, trigger)
+      .anchor("bottom_left")
+      .when(open, (el) =>
+        el.content(
+          v_flex()
+            .id(`menu-${menuId}`)
+            .min_w(width)
+            .max_h(220)
+            .mt(4)
+            .p(4)
+            .overflow_y_scrollbar()
+            .rounded(8)
+            .border_1()
+            .border_color(t.border)
+            .bg(t.popover)
+            .shadow_md()
+            .on_mouse_down_out((_e, cx) => {
+              this.closeMenu(menuId);
+              cx.notify();
+            })
+            .on_scroll_wheel((_e, cx) => cx.stop_propagation())
+            .children(
+              items.map(([value, text], i) => {
+                const on = value === selected;
+                return h_flex()
+                  .id(`opt-${menuId}-${i}`)
+                  .px(10)
+                  .py(6)
+                  .gap(10)
+                  .items_center()
+                  .justify_between()
+                  .rounded(6)
+                  .cursor_pointer()
+                  .hover((s) => s.bg(t.hover))
+                  .on_click((_e, cx) => {
+                    onPick(value, cx);
+                    this.closeMenu();
+                    cx.notify();
+                  })
+                  .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(on ? t.foreground : t.muted).child(text))
+                  .when(on, (el) => el.child(svg(chromeIcon("check")).size(12).flex_none().text_color(t.accent)));
+              }),
+            ),
         ),
       );
   }
 
-  chip(id, text, selected, onClick, enabled = true) {
-    const t = theme();
-    return div()
-      .id(id)
-      .h(26)
-      .px(9)
-      .flex()
-      .items_center()
-      .rounded(6)
-      .border_1()
-      .border_color(selected ? t.accent : t.input)
-      .bg(selected ? t.selected : t.raised)
-      .text_color(enabled ? t.foreground : t.dim)
-      .when(enabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => {
-        onClick(cx);
-        cx.notify();
-      }))
-      .child(text);
-  }
-
-  label(text) {
-    return div().pt(10).pb(5).text_size(11.5).text_color(theme().dim).child(text);
-  }
-
-  chips(prefix, items, selected, onPick, enabled = () => true) {
-    return h_flex()
-      .flex_wrap()
-      .gap(6)
-      .children(items.map(([value, text], i) => this.chip(`${prefix}-${i}`, text, value === selected, (cx) => onPick(value, cx), enabled(value))));
-  }
-
-  modelPicker(role, title) {
+  modelRow(role, title, t) {
     const [f, v] = this.pick[role];
     const family = this.families[f];
     const pickFamily = (index) => {
       const effort = this.families[f]?.variants[v]?.effort ?? "";
       this.pick[role] = [index, pickEffortVariantIndex(this.families[index], effort)];
     };
-    return v_flex()
-      .gap(4)
-      .child(div().pt(4).text_size(11.5).text_color(theme().muted).child(title))
-      .child(this.chips(`${role}-fam`, this.families.map((fam, i) => [i, fam.name]), f, (i) => pickFamily(i)))
+    const familyItems = this.families.map((fam, i) => [i, fam.name]);
+    const familyTrigger = this.dropdown(
+      `fam-${role}`,
+      family?.name ?? "Select model",
+      familyItems,
+      f,
+      (i) => pickFamily(i),
+      t,
+      240,
+    ).flex_1().min_w(0);
+
+    return h_flex()
+      .w_full()
+      .gap(8)
+      .items_center()
+      .child(div().w(62).flex_none().text_size(12).text_color(t.dim).child(title))
+      .child(familyTrigger)
       .when(Boolean(family), (el) =>
-        el.child(this.chips(`${role}-eff`, family.variants.map((variant, i) => [i, variant.effort || variant.name]), v, (i) => {
-          this.pick[role] = [f, i];
-        })),
+        el.child(
+          h_flex()
+            .flex_none()
+            .p(2)
+            .gap(2)
+            .rounded(7)
+            .border_1()
+            .border_color(t.border)
+            .bg(t.background)
+            .children(
+              family.variants.map((variant, i) => {
+                const on = i === v;
+                return div()
+                  .id(`${role}-eff-${i}`)
+                  .h(24)
+                  .px(8)
+                  .flex()
+                  .items_center()
+                  .rounded(5)
+                  .text_size(11.5)
+                  .tooltip(variant.name)
+                  .cursor_pointer()
+                  .when(on, (el) => el.bg(t.raised).border_1().border_color(t.border).text_color(t.foreground).font_medium())
+                  .when(!on, (el) => el.text_color(t.muted).hover((s) => s.text_color(t.foreground)))
+                  .on_click((_e, cx) => {
+                    this.pick[role] = [f, i];
+                    cx.notify();
+                  })
+                  .child(effortLabel(variant));
+              }),
+            ),
+        ),
       );
   }
 
-  agySection() {
-    const t = theme();
-    const section = v_flex()
-      .child(this.label("agy model"))
-      .child(this.chips("mode", MODES, this.mode, (mode) => (this.mode = mode)));
-    if (this.mode === "default") return section.child(div().pt(6).text_color(t.muted).child(this.globalSummary || "Uses global settings.json defaults"));
-    const body = v_flex().pt(4).gap(4);
-    if (this.models.length === 0 && this.modelsLoading) body.child(div().text_color(t.dim).child("Loading agy models…"));
-    if (this.mode === "single") body.child(this.modelPicker("single", "Model"));
-    else body.child(this.modelPicker("planner", "Planner")).child(this.modelPicker("executor", "Executor"));
-    const summary = agyConfigSummaryLabel(this.models, this.currentConfig());
-    return section
-      .child(body)
-      .when(summary !== "", (el) => el.child(div().pt(6).text_color(t.muted).child(summary)))
-      .when(this.modelError !== "", (el) => el.child(div().pt(4).text_color(t.ansi3).child(this.modelError)));
+  configCard(presets, preset, t) {
+    const presetItems = presets.presets.map((p) => [p, p]);
+    const presetControl = presets.presets.length <= 5
+      ? this.segmented("preset", presetItems, preset, (p) => {
+          if (this.agent === "agy") this.agyPreset = p;
+          else this.ompPreset = p;
+        }, t)
+      : this.dropdown(
+          "preset",
+          preset,
+          presetItems,
+          preset,
+          (p) => {
+            if (this.agent === "agy") this.agyPreset = p;
+            else this.ompPreset = p;
+          },
+          t,
+          200,
+        ).w(200);
+
+    const card = v_flex()
+      .w_full()
+      .rounded(10)
+      .border_1()
+      .border_color(t.border)
+      .bg(t.surface)
+      .child(
+        v_flex()
+          .px(14)
+          .py(10)
+          .gap(6)
+          .child(
+            h_flex()
+              .w_full()
+              .gap(12)
+              .items_center()
+              .justify_between()
+              .child(div().flex_none().text_size(12.5).text_color(t.muted).child(this.agent === "agy" ? "Plugin preset" : "Model preset"))
+              .child(presetControl),
+          )
+          .when(presets.problem !== "", (el) => el.child(div().text_size(11.5).text_color(t.ansi3).child(presets.problem))),
+      );
+
+    if (this.agent !== "agy") return card;
+
+    const details = v_flex().w_full().px(14).py(10).gap(8).border_t(1).border_color(t.border);
+    if (this.mode === "default") {
+      details.child(div().text_size(12).line_height("18px").text_color(t.muted).child(this.globalSummary || "Uses global settings.json defaults"));
+    } else if (this.models.length === 0 && this.modelsLoading) {
+      details.child(
+        h_flex()
+          .gap(8)
+          .items_center()
+          .text_size(12)
+          .text_color(t.dim)
+          .child(svg(chromeIcon("spinner")).size(12).text_color(t.muted).spin(900))
+          .child("Loading agy models…"),
+      );
+    } else if (this.mode === "single") {
+      details.child(this.modelRow("single", "Model", t));
+    } else {
+      details.child(this.modelRow("planner", "Planner", t)).child(this.modelRow("executor", "Executor", t));
+    }
+    if (this.modelError !== "") details.child(div().text_size(11.5).text_color(t.ansi3).child(this.modelError));
+
+    return card
+      .child(
+        h_flex()
+          .w_full()
+          .px(14)
+          .py(10)
+          .gap(12)
+          .items_center()
+          .justify_between()
+          .border_t(1)
+          .border_color(t.border)
+          .child(div().flex_none().text_size(12.5).text_color(t.muted).child("Model mode"))
+          .child(
+            this.segmented("mode", MODES, this.mode, (mode) => {
+              this.mode = mode;
+              this.openMenu = null;
+            }, t),
+          ),
+      )
+      .child(details);
   }
 
   treeRow(row, t) {
@@ -518,26 +704,25 @@ export class LaunchView {
 
   browserPane(t) {
     const folderError = this.folderError();
-    const suggest = this.suggestions();
+    const folders = this.showSuggest ? suggestFolders(liveRecent() ?? this.recent, this.folderText) : [];
     const { rows } = this.treeModel();
     const back = this.browser.backPath();
     const forward = this.browser.forwardPath();
     const parent = this.browser.parentPath();
-    const navButton = (id, symbol, enabled, onClick) =>
+    const navButton = (id, symbol, label, enabled, onClick, spinning = false) =>
       h_flex()
         .id(id)
-        .w(26)
-        .h(26)
+        .w(24)
+        .h(24)
         .justify_center()
         .items_center()
         .rounded(6)
-        .border_1()
-        .border_color(t.input)
-        .bg(t.raised)
-        .text_color(enabled ? t.foreground : t.dim)
-        .when(!enabled, (el) => el.opacity(0.45))
-        .when(enabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => onClick(cx)))
-        .child(symbol);
+        .text_size(12.5)
+        .text_color(enabled ? t.muted : t.dim)
+        .tooltip(label)
+        .when(!enabled, (el) => el.opacity(0.35))
+        .when(enabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => onClick(cx)))
+        .child(spinning ? svg(chromeIcon("spinner")).size(12).text_color(t.muted).spin(900) : symbol);
     const statusText = folderError && this.folderText !== ""
       ? folderError
       : this.browserStatus
@@ -548,11 +733,62 @@ export class LaunchView {
             ? "Press Enter to open folder"
             : "";
     const statusColor = folderError || this.browserStatus ? t.ansi3 : t.dim;
+    const inputBox = Input.new(this.folderInput)
+      .w_full()
+      .h(32)
+      .px(10)
+      .items_center()
+      .rounded(8)
+      .border_1()
+      .border_color(folderError || this.browserStatus ? t.ansi3 : this.inputFocused ? t.accent : t.input)
+      .bg(t.background)
+      .text_size(12.5)
+      .text_color(t.foreground);
+    const suggestPopup = Popup.new("apsam-folder-suggest-popup", inputBox)
+      .anchor("bottom_left")
+      .w_full()
+      .when(folders.length > 0, (el) =>
+        el.content(
+          v_flex()
+            .id("apsam-folder-suggest")
+            .w(292)
+            .mt(4)
+            .p(4)
+            .rounded(8)
+            .border_1()
+            .border_color(t.border)
+            .bg(t.popover)
+            .shadow_md()
+            .on_mouse_down_out((_e, cx) => {
+              this.showSuggest = false;
+              cx.notify();
+            })
+            .on_scroll_wheel((_e, cx) => cx.stop_propagation())
+            .children(
+              folders.map((folder, i) =>
+                h_flex()
+                  .id(`suggest-${i}`)
+                  .px(8)
+                  .py(5)
+                  .gap(8)
+                  .items_center()
+                  .rounded(6)
+                  .cursor_pointer()
+                  .hover((s) => s.bg(t.hover))
+                  .on_mouse_down("left", (_e, cx) => {
+                    cx.stop_propagation();
+                    this.navigate(folder, "new", cx);
+                  })
+                  .child(svg("mods/apsam/folder.svg").size(13).flex_none().text_color(t.muted))
+                  .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.foreground).child(folder)),
+              ),
+            ),
+        ),
+      );
 
     return v_flex()
-      .w(340)
-      .h_full()
-      .flex_none()
+      .size_full()
+      .min_w(0)
       .min_h(0)
       .p(14)
       .gap(8)
@@ -561,24 +797,16 @@ export class LaunchView {
       .border_color(t.border)
       .child(
         h_flex()
+          .h(24)
           .items_center()
-          .gap(4)
-          .child(div().flex_1().text_size(11.5).text_color(t.dim).child("Folder"))
-          .child(navButton("nav-back", "←", Boolean(back), (cx) => this.navigate(back, "back", cx)))
-          .child(navButton("nav-forward", "→", Boolean(forward), (cx) => this.navigate(forward, "forward", cx)))
-          .child(navButton("nav-up", "↑", Boolean(parent), (cx) => this.navigate(parent, "new", cx)))
-          .child(navButton("nav-refresh", "↻", !this.browserLoading, (cx) => this.refreshBrowser(cx))),
+          .gap(2)
+          .child(div().flex_1().text_size(12).font_medium().text_color(t.muted).child("Folder"))
+          .child(navButton("nav-back", "←", "Back", Boolean(back), (cx) => this.navigate(back, "back", cx)))
+          .child(navButton("nav-forward", "→", "Forward", Boolean(forward), (cx) => this.navigate(forward, "forward", cx)))
+          .child(navButton("nav-up", "↑", "Parent folder", Boolean(parent), (cx) => this.navigate(parent, "new", cx)))
+          .child(navButton("nav-refresh", "↻", "Refresh", !this.browserLoading, (cx) => this.refreshBrowser(cx), this.browserLoading)),
       )
-      .child(
-        Input.new(this.folderInput)
-          .h(30)
-          .px(10)
-          .rounded(8)
-          .border_1()
-          .border_color(folderError || this.browserStatus ? t.ansi3 : t.input)
-          .bg(t.background),
-      )
-      .when(suggest !== null, (el) => el.child(suggest))
+      .child(suggestPopup)
       .when(statusText !== "", (el) => el.child(div().text_size(11.5).truncate().text_color(statusColor).child(statusText)))
       .child(
         v_flex()
@@ -587,7 +815,7 @@ export class LaunchView {
           .min_h(0)
           .overflow_y_scrollbar()
           .track_scroll(this.treeScroll)
-          .rounded(8)
+          .rounded(9)
           .border_1()
           .border_color(t.border)
           .bg(t.background)
@@ -597,8 +825,7 @@ export class LaunchView {
       );
   }
 
-  render() {
-    const t = theme();
+  formPane(t) {
     const currentSpace = activeSpace(spaces(), focused());
     const localSpace = focusedLocalSpace(spaces(), focused());
     const hasLocalSpace = localSpace !== null;
@@ -607,78 +834,225 @@ export class LaunchView {
     const spaceName = localSpace?.name ?? "";
     const shownTarget = resolveLaunchTarget(this.target, localSpace);
     const remoteMachine = currentSpace?.machine ?? "";
-    const button = (id, text, primary, enabled, action) =>
+    const choice = this.choice();
+    const modelLabel = this.agent === "agy" ? agyConfigSummaryLabel(this.models, choice.agyConfig) : "";
+    const summaryText = [folderName(choice.folder), paneLabel(choice, modelLabel)].filter(Boolean).join(" · ");
+    const targetHint = remoteMachine !== ""
+      ? `Focused space is on ${remoteMachine} · starts locally`
+      : hasLocalSpace && spaceName && shownTarget !== "space"
+        ? `in ${spaceName}`
+        : "";
+    const agentTab = (id, label, icon) => {
+      const on = this.agent === id;
+      return h_flex()
+        .id(`agent-${id}`)
+        .flex_1()
+        .h(34)
+        .px(12)
+        .gap(8)
+        .items_center()
+        .justify_center()
+        .rounded(7)
+        .cursor_pointer()
+        .when(on, (el) => el.bg(t.raised).border_1().border_color(t.input).text_color(t.foreground).font_medium())
+        .when(!on, (el) => el.text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)))
+        .on_click((_e, cx) => {
+          this.agent = id;
+          this.openMenu = null;
+          if (id === "agy") this.loadModels(cx);
+          cx.notify();
+        })
+        .child(icon(on))
+        .child(label);
+    };
+    const button = (id, text, primary, enabled, action, spinning = false) =>
       h_flex()
         .id(id)
         .h(32)
         .px(14)
+        .gap(7)
         .items_center()
         .rounded(8)
         .border_1()
         .border_color(primary ? t.solid : t.input)
         .bg(primary ? t.solid : t.raised)
         .text_color(primary ? t.solid_foreground : t.foreground)
-        .when(!enabled, (el) => el.opacity(0.5))
+        .font_medium()
+        .when(!enabled, (el) => el.opacity(0.45))
         .when(enabled, (el) => el.cursor_pointer().hover((s) => s.opacity(0.88)).on_click((_e, cx) => action(cx)))
+        .when(spinning, (el) => el.child(svg(chromeIcon("spinner")).size(12).text_color(t.solid_foreground).spin(900)))
         .child(text);
-    return h_flex()
+
+    return v_flex()
+      .size_full()
+      .min_w(0)
+      .min_h(0)
+      .bg(t.popover)
+      .child(
+        h_flex()
+          .flex_none()
+          .px(20)
+          .pt(16)
+          .pb(12)
+          .items_center()
+          .justify_between()
+          .child(div().text_size(15).font_semibold().child("New agent"))
+          .child(
+            div()
+              .id("apsam-esc")
+              .px(6)
+              .py(2)
+              .rounded(5)
+              .text_size(11)
+              .text_color(t.dim)
+              .cursor_pointer()
+              .hover((s) => s.bg(t.hover).text_color(t.foreground))
+              .on_click(() => {
+                if (!this.busy) closeOverlay(props()?.overlay);
+              })
+              .child("Esc"),
+          ),
+      )
+      .child(
+        v_flex()
+          .id("apsam-launch-body")
+          .flex_1()
+          .min_h(0)
+          .overflow_y_scrollbar()
+          .px(20)
+          .pb(14)
+          .gap(14)
+          .child(
+            h_flex()
+              .w_full()
+              .p(3)
+              .gap(4)
+              .rounded(10)
+              .border_1()
+              .border_color(t.border)
+              .bg(t.background)
+              .child(agentTab("omp", "omp", (on) => svg("icons/omp.svg").size(15).text_color(on ? t.foreground : t.muted)))
+              .child(agentTab("agy", "agy", () => image("icons/antigravity.svg").size(15))),
+          )
+          .child(this.configCard(presets, preset, t))
+          .child(
+            v_flex()
+              .w_full()
+              .gap(6)
+              .child(
+                h_flex()
+                  .px(2)
+                  .items_center()
+                  .justify_between()
+                  .child(div().text_size(12).font_medium().text_color(t.muted).child("Open as"))
+                  .when(targetHint !== "", (el) => el.child(div().text_size(11.5).text_color(t.dim).truncate().child(targetHint))),
+              )
+              .child(
+                h_flex()
+                  .w_full()
+                  .p(3)
+                  .gap(3)
+                  .rounded(10)
+                  .border_1()
+                  .border_color(t.border)
+                  .bg(t.background)
+                  .children(
+                    TARGETS.map(([value, text, icon], i) => {
+                      const on = value === shownTarget;
+                      const enabled = value === "space" || hasLocalSpace;
+                      const tip = value === "tab" ? (spaceName ? `New tab in ${spaceName}` : "New tab") : text;
+                      return h_flex()
+                        .id(`target-${i}`)
+                        .flex_1()
+                        .h(28)
+                        .px(8)
+                        .gap(6)
+                        .items_center()
+                        .justify_center()
+                        .rounded(7)
+                        .text_size(12)
+                        .tooltip(tip)
+                        .when(!enabled, (el) => el.opacity(0.38).text_color(t.dim))
+                        .when(enabled && on, (el) => el.bg(t.raised).border_1().border_color(t.border).text_color(t.foreground).font_medium().cursor_pointer())
+                        .when(enabled && !on, (el) => el.text_color(t.muted).cursor_pointer().hover((s) => s.text_color(t.foreground)))
+                        .when(enabled, (el) =>
+                          el.on_click((_e, cx) => {
+                            this.target = value;
+                            cx.notify();
+                          }),
+                        )
+                        .child(svg(chromeIcon(icon)).size(13).flex_none().text_color(on && enabled ? t.accent : t.muted))
+                        .child(div().truncate().child(text));
+                    }),
+                  ),
+              ),
+          )
+          .when(this.error !== "", (el) =>
+            div()
+              .px(12)
+              .py(8)
+              .rounded(8)
+              .bg(t.ansi1 + "18")
+              .border_1()
+              .border_color(t.ansi1 + "50")
+              .text_size(12)
+              .text_color(t.ansi1)
+              .child(this.error),
+          ),
+      )
+      .child(
+        h_flex()
+          .flex_none()
+          .px(20)
+          .py(12)
+          .gap(12)
+          .items_center()
+          .justify_between()
+          .border_t(1)
+          .border_color(t.border)
+          .bg(t.surface)
+          .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).tooltip(summaryText).child(summaryText))
+          .child(
+            h_flex()
+              .flex_none()
+              .gap(8)
+              .items_center()
+              .child(button("cancel", "Cancel", false, !this.busy, () => closeOverlay(props()?.overlay)))
+              .child(button("launch", this.busy ? "Launching…" : "Launch", true, this.canLaunch(), (cx) => this.submit(cx), this.busy)),
+          ),
+      );
+  }
+
+  render() {
+    const t = theme();
+    return div()
       .id("apsam-launch")
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         if (e.key !== "escape") return;
         cx.stop_propagation();
+        if (this.openMenu !== null) {
+          this.openMenu = null;
+          cx.notify();
+          return;
+        }
+        if (this.showSuggest) {
+          this.showSuggest = false;
+          cx.notify();
+          return;
+        }
         if (!this.busy) closeOverlay(props()?.overlay);
       })
       .size_full()
       .min_h(0)
-      .items_stretch()
       .bg(t.popover)
       .text_size(12.5)
       .text_color(t.foreground)
-      .child(this.browserPane(t))
       .child(
-        v_flex()
-          .flex_1()
-          .h_full()
-          .min_w(0)
-          .min_h(0)
-          .p(18)
-          .child(h_flex().items_center().child(div().flex_1().text_size(15).font_semibold().child("New agent")).child(div().text_size(11).text_color(t.dim).child("Esc")))
-          .child(
-            v_flex()
-              .id("apsam-launch-body")
-              .flex_1()
-              .min_h(0)
-              .overflow_y_scrollbar()
-              .child(this.label("Agent"))
-              .child(
-                this.chips("agent", [["omp", "omp"], ["agy", "agy"]], this.agent, (agent, cx) => {
-                  this.agent = agent;
-                  if (agent === "agy") this.loadModels(cx);
-                }),
-              )
-              .child(this.label(this.agent === "agy" ? "Plugin preset" : "Model preset"))
-              .child(
-                this.chips("preset", presets.presets.map((p) => [p, p]), preset, (p) => {
-                  if (this.agent === "agy") this.agyPreset = p;
-                  else this.ompPreset = p;
-                }),
-              )
-              .when(presets.problem !== "", (el) => el.child(div().pt(4).text_color(t.ansi3).child(presets.problem)))
-              .when(this.agent === "agy", (el) => el.child(this.agySection()))
-              .child(this.label("Open as"))
-              .child(this.chips("target", TARGETS.map(([v, text]) => [v, v === "tab" && spaceName ? `New tab in ${spaceName}` : text]), shownTarget, (target) => (this.target = target), (v) => v === "space" || hasLocalSpace))
-              .when(remoteMachine !== "", (el) => el.child(div().pt(4).text_size(11.5).text_color(t.dim).child(`Focused space is on ${remoteMachine}. New agents start on this computer.`))),
-          )
-          .when(this.error !== "", (el) => el.child(div().pt(8).text_color(t.ansi1).child(this.error)))
-          .child(
-            h_flex()
-              .pt(14)
-              .gap(8)
-              .justify_end()
-              .child(button("cancel", "Cancel", false, true, () => closeOverlay(props()?.overlay)))
-              .child(button("launch", this.busy ? "Launching…" : "Launch", true, this.canLaunch(), (cx) => this.submit(cx))),
-          ),
+        h_resizable("apsam-launch-split")
+          .size_full()
+          .child(resizable_panel().size(320).size_range(240, 480).child(this.browserPane(t)))
+          .child(resizable_panel().child(this.formPane(t))),
       );
   }
 }

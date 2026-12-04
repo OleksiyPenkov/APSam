@@ -63,10 +63,6 @@ export function focusedLocalSpace(spaceList, focus) {
   return current && !current.machine ? current : null;
 }
 
-export function localSpaceFolders(spaceList) {
-  return (spaceList ?? []).filter((s) => !s.machine).map((s) => s.folder);
-}
-
 export function resolveLaunchTarget(target, localSpace) {
   if (target === 'tab' || target === 'right' || target === 'down') return localSpace ? target : 'space';
   return 'space';

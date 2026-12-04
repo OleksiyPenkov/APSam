@@ -35,11 +35,6 @@ export function removeRecent(list, index) {
   return list.filter((_, i) => i !== index);
 }
 
-export function recentForPanel(list, openFolders) {
-  const open = new Set(openFolders.map(normalizeFolder).filter((f) => f !== null).map(key));
-  return list.filter((e) => !open.has(key(e.folder)));
-}
-
 export function serializeRecent(list) {
   return JSON.stringify(list, null, 2) + '\n';
 }
