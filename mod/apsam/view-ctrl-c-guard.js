@@ -1,11 +1,16 @@
 import { div } from "gpui-kit";
 import { focused, terminals, panes, run, hc } from "herdr";
 import { resolveCtrlCAction } from "./lib/ctrlCGuard.js";
+import { openDownloadDialog } from "./view-download.js";
 
 export class CtrlCGuardView {
   init() {}
 
   command(name) {
+    if (name === "save-remote-file") {
+      openDownloadDialog();
+      return false;
+    }
     if (name !== "ctrl-c") return false;
     const action = resolveCtrlCAction(focused(), terminals(), panes());
     if (action.type === "copy") {

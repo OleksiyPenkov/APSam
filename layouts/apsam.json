@@ -1,6 +1,9 @@
 {
   "id": "root",
   "type": "row",
+  "link_handlers": [
+    "apsam"
+  ],
   "titlebar": "none",
   "traffic_lights": [
     12,

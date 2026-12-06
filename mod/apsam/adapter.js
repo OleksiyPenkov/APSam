@@ -1,5 +1,5 @@
-import { exec, readTextFile, writeTextFile, appHome, home, checking, run, spaces, panes, focused, shared, setShared, notify } from "herdr";
-import { joinPath, isDefaultPreset } from "./lib/paths.js";
+import { exec, readTextFile, writeTextFile, appHome, home, checking, run, spaces, panes, focused, shared, setShared, notify, hc, pickFolder } from "herdr";
+import { joinPath, isDefaultPreset, normalizeFolder } from "./lib/paths.js";
 import { agyReport } from "./lib/quota.js";
 import { buildPresetOverlay, parsePresets, listPresets } from "./lib/presetConfig.js";
 import { parseAgyPresets, listAgyPresets, findAgyPreset, parseAgyPlugins, buildAgyPluginsManifest } from "./lib/agyPresets.js";
@@ -34,8 +34,18 @@ import {
   cleanPsError,
 } from "./lib/folderBrowser.js";
 
+import {
+  findMachineSshTarget,
+  buildScpArgs,
+  buildStatRemoteFileScript,
+  parseStatRemoteFileOutput,
+  buildLocalExistsScript,
+  buildOpenLocalFileScript,
+} from "./lib/fileTransfer.js";
+
 const LAST_KEY = "apsam.last";
 const RECENT_KEY = "apsam.recent";
+const DOWNLOAD_DIR_KEY = "apsam.downloadDir";
 const RENAME_WAIT_MS = 2000;
 const REMOTE_RENAME_WAIT_MS = 5000;
 const RENAME_STEP_MS = 100;
@@ -196,6 +206,54 @@ export async function readRecentFile() {
 export async function writeRecentFile(list) {
   await writeText(recentPath(), serializeRecent(list));
   setShared(RECENT_KEY, list);
+}
+
+export function readDownloadDir() {
+  return normalizeFolder(shared(DOWNLOAD_DIR_KEY)) ?? homePath("Downloads");
+}
+
+export function writeDownloadDir(folder) {
+  const norm = normalizeFolder(folder);
+  if (norm) setShared(DOWNLOAD_DIR_KEY, norm);
+}
+
+export async function chooseDownloadFolder() {
+  if (checking()) return null;
+  const picked = await pickFolder({ prompt: "Save to folder" });
+  return picked ? normalizeFolder(picked) : null;
+}
+
+export async function statRemoteFile(remotePath, machine) {
+  if (checking()) return null;
+  const on = normalizeMachine(machine);
+  const result = await execCmd("powershell", ["-NoProfile", "-Command", buildStatRemoteFileScript(remotePath)], 15000, on);
+  if (result.code !== 0) throw new Error(cleanPsError(result.stderr) || `Cannot inspect file on ${on}`);
+  return parseStatRemoteFileOutput(result.stdout);
+}
+
+export async function localFileExists(localPath) {
+  if (checking()) return false;
+  const result = await execCmd("powershell", ["-NoProfile", "-Command", buildLocalExistsScript(localPath)], 10000);
+  return result.code === 0 && result.stdout.trim() === "1";
+}
+
+export async function downloadRemoteFile({ machine, remotePath, localPath }) {
+  if (checking()) return;
+  const on = normalizeMachine(machine);
+  if (!on) throw new Error("Choose a remote machine");
+  const ls = await hc(["machine", "ls", "--json"]);
+  if (ls.code !== 0) throw new Error(ls.stderr.trim() || "Could not list Herdr machines");
+  const { target, error } = findMachineSshTarget(ls.stdout, on);
+  if (error) throw new Error(error);
+  const args = buildScpArgs({ sshTarget: target, remotePath, localPath });
+  const result = await execCmd("scp", args, 600000);
+  if (result.code !== 0) throw new Error(result.stderr.trim() || `scp exited with code ${result.code}`);
+}
+
+export async function openLocalFile(localPath) {
+  if (checking()) return;
+  const result = await execCmd("powershell", ["-NoProfile", "-Command", buildOpenLocalFileScript(localPath)], 15000);
+  if (result.code !== 0) throw new Error(cleanPsError(result.stderr) || `Could not open ${localPath}`);
 }
 
 export async function openInTotalCommander(folder) {

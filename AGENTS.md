@@ -11,7 +11,7 @@ A herdr-app mod. It starts omp and agy agents with OmpLauncher presets and model
 
 - Code comments are not allowed by default; a comment must prove its right to exist.
 - Modules in `mod/apsam/lib/` import nothing from `herdr`, `gpui-kit`, `gpui-base` or `node:*`. Only `adapter.js` and `view-*.js` use the herdr API.
-- The mod writes only under `%USERPROFILE%\.config\herdr-app\apsam\`. It never writes OmpLauncher files, `~/.omp/agent/config.yml` or `~/.gemini/antigravity-cli/settings.json`.
+- The mod writes state only under `%USERPROFILE%\.config\herdr-app\apsam\`. User-initiated remote file downloads write to the destination folder chosen by the user. It never writes OmpLauncher files, `~/.omp/agent/config.yml` or `~/.gemini/antigravity-cli/settings.json`.
 - Do not edit shipped herdr layouts or mods. The layout is the personal file `layouts/apsam.json`.
 - The herdr mod API for the installed version is `%USERPROFILE%\.config\herdr-app\herdr.d.ts`; the mod guide is `%USERPROFILE%\.config\herdr-app\AGENTS.md`.
 - Write long text in ASD-STE100.

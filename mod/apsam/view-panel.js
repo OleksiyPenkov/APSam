@@ -1,12 +1,13 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { theme, openOverlay } from "herdr";
+import { theme, openOverlay, machines } from "herdr";
 import { folderName } from "./lib/paths.js";
 import { removeRecent, recentEntryKey } from "./lib/recent.js";
 import { pillText } from "./lib/launch.js";
 import { agyConfigSummaryLabel } from "./lib/agyModels.js";
 import { machineKey, normalizeMachine } from "./lib/remote.js";
 import { readRecentFile, writeRecentFile, liveRecent, readCachedAgyModels, openInTotalCommander, launch } from "./adapter.js";
+import { openDownloadDialog } from "./view-download.js";
 
 const DIALOG = { mod: "apsam", kind: "dialog", modal: true, width: 920, height: 560 };
 
@@ -196,8 +197,27 @@ export class PanelView {
       .child(
         h_flex()
           .px(6)
+          .gap(4)
           .items_center()
           .child(div().flex_1().text_size(12).text_color(t.muted).child("Recent"))
+          .when(machines().some((m) => Boolean(m.name)), (el) =>
+            el.child(
+              div()
+                .id("apsam-download")
+                .px(7)
+                .h(22)
+                .flex()
+                .items_center()
+                .rounded(6)
+                .cursor_pointer()
+                .bg(t.raised)
+                .text_color(t.muted)
+                .tooltip("Save remote file")
+                .hover((s) => s.bg(t.hover).text_color(t.foreground))
+                .on_click(() => openDownloadDialog())
+                .child("↓"),
+            ),
+          )
           .child(
             div()
               .id("apsam-new")

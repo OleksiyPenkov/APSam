@@ -4,8 +4,9 @@ import { QuotaView } from "./view-quota.js";
 import { LaunchView } from "./view-launch.js";
 import { PanelView } from "./view-panel.js";
 import { CtrlCGuardView } from "./view-ctrl-c-guard.js";
+import { DownloadView } from "./view-download.js";
 
-const VIEWS = { quota: QuotaView, launch: LaunchView, panel: PanelView, guard: CtrlCGuardView };
+const VIEWS = { quota: QuotaView, launch: LaunchView, panel: PanelView, guard: CtrlCGuardView, download: DownloadView };
 
 function viewName() {
   return props()?.view ?? "launch";
