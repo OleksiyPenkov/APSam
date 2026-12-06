@@ -35,7 +35,7 @@ const FNV_OFFSET = 0xcbf29ce484222325n;
 const FNV_PRIME = 0x100000001b3n;
 const MASK64 = 0xffffffffffffffffn;
 
-function utf8Bytes(text) {
+export function utf8Bytes(text) {
   const bytes = [];
   for (const ch of String(text)) {
     const cp = ch.codePointAt(0);

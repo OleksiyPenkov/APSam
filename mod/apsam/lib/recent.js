@@ -1,23 +1,28 @@
 import { normalizeFolder, DEFAULT_PRESET } from './paths.js';
 import { normalizeAgyConfig, defaultAgyConfig } from './agyModels.js';
+import { normalizeMachine, machineKey } from './remote.js';
 
 export const RECENT_LIMIT = 15;
 
-const key = (folder) => folder.toLowerCase();
+export function recentEntryKey(entry) {
+  return `${machineKey(entry?.machine)}\0${String(entry?.folder ?? '').toLowerCase()}`;
+}
 
 function makeEntry(choice) {
   const folder = normalizeFolder(choice?.folder);
   if (folder === null) return null;
+  const machine = normalizeMachine(choice?.machine);
   const agent = choice.agent === 'agy' ? 'agy' : 'omp';
   const preset = String(choice.preset ?? '').trim() || DEFAULT_PRESET;
   const agyConfig = agent === 'agy' ? normalizeAgyConfig(choice.agyConfig) : defaultAgyConfig();
-  return { folder, agent, preset, agyConfig };
+  return machine ? { machine, folder, agent, preset, agyConfig } : { folder, agent, preset, agyConfig };
 }
 
 export function addRecent(list, choice) {
   const entry = makeEntry(choice);
   if (entry === null) return [...list];
-  return [entry, ...list.filter((e) => key(e.folder) !== key(entry.folder))].slice(0, RECENT_LIMIT);
+  const entryKey = recentEntryKey(entry);
+  return [entry, ...list.filter((e) => recentEntryKey(e) !== entryKey)].slice(0, RECENT_LIMIT);
 }
 
 export function loadRecent(entries) {
@@ -25,7 +30,7 @@ export function loadRecent(entries) {
   for (const choice of entries ?? []) {
     if (out.length >= RECENT_LIMIT) break;
     const entry = makeEntry(choice);
-    if (entry === null || out.some((e) => key(e.folder) === key(entry.folder))) continue;
+    if (entry === null || out.some((e) => recentEntryKey(e) === recentEntryKey(entry))) continue;
     out.push(entry);
   }
   return out;
@@ -39,9 +44,10 @@ export function serializeRecent(list) {
   return JSON.stringify(list, null, 2) + '\n';
 }
 
-export function suggestFolders(list, text, limit = 5) {
+export function suggestFolders(list, text, limit = 5, machine = undefined) {
   const typed = String(text ?? '').trim().toLowerCase();
-  return list
+  const source = machine !== undefined ? list.filter((e) => machineKey(e.machine) === machineKey(machine)) : list;
+  return source
     .map((e) => e.folder)
     .filter((folder) => folder.toLowerCase().includes(typed) && folder.toLowerCase() !== typed)
     .slice(0, limit);

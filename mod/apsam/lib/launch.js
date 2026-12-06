@@ -1,4 +1,5 @@
 import { isDefaultPreset, DEFAULT_PRESET, folderName } from './paths.js';
+import { normalizeMachine, machineKey } from './remote.js';
 
 const DOT = ' · ';
 
@@ -45,8 +46,11 @@ export function listedPreset(presets, name) {
   return presets.find((p) => p.toLowerCase() === target) ?? DEFAULT_PRESET;
 }
 
-function isLocalId(id) {
-  return typeof id === 'string' && id !== '' && !id.includes('/');
+function matchesMachineId(id, machine) {
+  if (typeof id !== 'string' || id === '') return false;
+  const m = normalizeMachine(machine);
+  if (!m) return !id.includes('/');
+  return id.startsWith(`${m}/`) && id.length > m.length + 1;
 }
 
 export function activeSpace(spaceList, focus) {
@@ -58,29 +62,36 @@ export function activeSpace(spaceList, focus) {
   return list.find((s) => s.active) ?? null;
 }
 
-export function focusedLocalSpace(spaceList, focus) {
+export function focusedSpaceForMachine(spaceList, focus, machine) {
   const current = activeSpace(spaceList, focus);
-  return current && !current.machine ? current : null;
+  if (!current) return null;
+  return machineKey(current.machine) === machineKey(machine) ? current : null;
 }
 
-export function resolveLaunchTarget(target, localSpace) {
-  if (target === 'tab' || target === 'right' || target === 'down') return localSpace ? target : 'space';
+export function focusedLocalSpace(spaceList, focus) {
+  return focusedSpaceForMachine(spaceList, focus, null);
+}
+
+export function resolveLaunchTarget(target, matchingSpace) {
+  if (target === 'tab' || target === 'right' || target === 'down') return matchingSpace ? target : 'space';
   return 'space';
 }
 
-export function launchCommand({ target, folder, argv, localSpace }) {
-  const effective = resolveLaunchTarget(target, localSpace);
+export function launchCommand({ target, folder, argv, machine = null, localSpace = null, matchingSpace = undefined }) {
+  const m = normalizeMachine(machine);
+  const targetSpace = matchingSpace !== undefined ? matchingSpace : (m === null ? localSpace : null);
+  const effective = resolveLaunchTarget(target, targetSpace);
   if (effective === 'space') {
-    return { command: 'space.new', args: { name: folderName(folder), folder, argv, machine: '', focus: true } };
+    return { command: 'space.new', args: { name: folderName(folder), folder, argv, machine: m ?? '', focus: true } };
   }
   if (effective === 'tab') {
-    return { command: 'tab.new', args: { space: localSpace.id, folder, argv, focus: true } };
+    return { command: 'tab.new', args: { space: targetSpace.id, folder, argv, focus: true } };
   }
   return { command: 'terminal.open', args: { argv, folder, place: effective } };
 }
 
-export function findNewPane(beforeIds, panes) {
-  return panes.find((p) => !beforeIds.has(p.pane) && isLocalId(p.pane) && isLocalId(p.terminal)) ?? null;
+export function findNewPane(beforeIds, panes, machine = null) {
+  return panes.find((p) => !beforeIds.has(p.pane) && matchesMachineId(p.pane, machine) && matchesMachineId(p.terminal, machine)) ?? null;
 }
 
 export function createLaunchLock() {

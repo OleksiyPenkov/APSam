@@ -14,7 +14,15 @@ import {
   parseAgyGlobalSettings,
   formatAgyGlobalSummary,
 } from "./lib/agyModels.js";
-import { ompArgv, agyArgv, paneLabel, createLaunchLock, findNewPane, focusedLocalSpace, launchCommand } from "./lib/launch.js";
+import { ompArgv, agyArgv, paneLabel, createLaunchLock, findNewPane, focusedSpaceForMachine, launchCommand } from "./lib/launch.js";
+import {
+  normalizeMachine,
+  machineKey,
+  buildRemoteEnvScript,
+  parseRemoteEnvOutput,
+  buildWriteRemoteFileScript,
+  machineCacheFileName,
+} from "./lib/remote.js";
 import { addRecent, parseRecent, serializeRecent } from "./lib/recent.js";
 import { importLauncherIni } from "./lib/launcherIni.js";
 import { parseInstallDir, tcPowerShellCommand } from "./lib/totalCommander.js";
@@ -29,7 +37,9 @@ import {
 const LAST_KEY = "apsam.last";
 const RECENT_KEY = "apsam.recent";
 const RENAME_WAIT_MS = 2000;
+const REMOTE_RENAME_WAIT_MS = 5000;
 const RENAME_STEP_MS = 100;
+const remoteEnvs = new Map();
 
 export function dataRoot() {
   return joinPath(appHome(), "apsam");
@@ -39,8 +49,9 @@ export function homePath(...parts) {
   return joinPath(home(), ...parts);
 }
 
-export function readText(path) {
-  return readTextFile(path);
+export function readText(path, machine = null) {
+  const on = normalizeMachine(machine);
+  return on ? readTextFile(path, { on }) : readTextFile(path);
 }
 
 export async function writeText(path, text) {
@@ -50,21 +61,49 @@ export async function writeText(path, text) {
   await writeTextFile(path, text, current);
 }
 
-export async function execCmd(cmd, args, timeoutMs = 30000) {
+export async function execCmd(cmd, args, timeoutMs = 30000, machine = null) {
   if (checking()) return { code: -1, stdout: "", stderr: "not run during herdr-app check" };
-  return exec(cmd, args, { timeout: timeoutMs });
+  const on = normalizeMachine(machine);
+  return exec(cmd, args, on ? { timeout: timeoutMs, on } : { timeout: timeoutMs });
 }
 
-export async function initFolderBrowser(initialPath) {
+export async function resolveMachineEnv(machine = null) {
+  const on = normalizeMachine(machine);
+  if (!on) return { home: home(), dataRoot: dataRoot() };
+  const key = machineKey(on);
+  if (remoteEnvs.has(key)) return remoteEnvs.get(key);
+  const result = await execCmd("powershell", ["-NoProfile", "-Command", buildRemoteEnvScript()], 15000, on);
+  if (result.code !== 0) throw new Error(cleanPsError(result.stderr) || `Cannot reach ${on}`);
+  const env = parseRemoteEnvOutput(result.stdout);
+  if (!env) throw new Error(`Could not read Windows paths on ${on}`);
+  const resolved = { home: env.home, dataRoot: env.dataRoot };
+  remoteEnvs.set(key, resolved);
+  return resolved;
+}
+
+export async function writeMachineText(path, text, machine = null) {
+  if (checking()) return;
+  const on = normalizeMachine(machine);
+  if (!on) return writeText(path, text);
+  let current = null;
+  try {
+    current = await readTextFile(path, { on });
+  } catch {}
+  if (current === text) return;
+  const result = await execCmd("powershell", ["-NoProfile", "-Command", buildWriteRemoteFileScript(path, text)], 15000, on);
+  if (result.code !== 0) throw new Error(cleanPsError(result.stderr) || `Could not write ${path} on ${on}`);
+}
+
+export async function initFolderBrowser(initialPath, machine = null) {
   if (checking()) return { roots: [], targetExists: false, listings: new Map() };
-  const result = await execCmd("powershell", ["-NoProfile", "-Command", buildInitBrowserScript(initialPath)], 15000);
+  const result = await execCmd("powershell", ["-NoProfile", "-Command", buildInitBrowserScript(initialPath)], 15000, machine);
   if (result.code !== 0) throw new Error(cleanPsError(result.stderr) || "Could not load folders");
   return parseInitBrowserOutput(result.stdout);
 }
 
-export async function listSubfolders(path) {
+export async function listSubfolders(path, machine = null) {
   if (checking()) return { entries: [], truncated: false };
-  const result = await execCmd("powershell", ["-NoProfile", "-Command", buildListSubfoldersScript(path)], 15000);
+  const result = await execCmd("powershell", ["-NoProfile", "-Command", buildListSubfoldersScript(path)], 15000, machine);
   if (result.code !== 0) throw new Error(cleanPsError(result.stderr) || `Cannot open ${path}`);
   return parseListSubfoldersOutput(result.stdout);
 }
@@ -86,43 +125,50 @@ export async function agyQuotaReport(now) {
   }
 }
 
-const ompConfigPath = () => homePath(".omp", "agent", "config.yml");
-const agyPresetsPath = () => homePath("AppData", "Local", "OmpLauncher", "agy-presets.json");
-const agyGlobalSettingsPath = () => homePath(".gemini", "antigravity-cli", "settings.json");
-const agyModelsCachePath = () => joinPath(dataRoot(), "agy-models.json");
+const machinePath = (env, ...parts) => joinPath(env.home, ...parts);
+const ompConfigPath = (env) => machinePath(env, ".omp", "agent", "config.yml");
+const agyPresetsPath = (env) => machinePath(env, "AppData", "Local", "OmpLauncher", "agy-presets.json");
+const agyGlobalSettingsPath = (env) => machinePath(env, ".gemini", "antigravity-cli", "settings.json");
+const agyModelsCachePath = (machine = null) => joinPath(dataRoot(), machineCacheFileName(machine));
 const recentPath = () => joinPath(dataRoot(), "recent.json");
 
-export async function readOmpPresets() {
-  const text = (await readText(ompConfigPath())) ?? "";
+export async function readOmpPresets(machine = null) {
+  const env = await resolveMachineEnv(machine);
+  const text = (await readText(ompConfigPath(env), machine)) ?? "";
   return { presets: listPresets(text), problem: parsePresets(text).problem };
 }
 
-export async function readAgyPresets() {
-  const text = await readText(agyPresetsPath());
+export async function readAgyPresets(machine = null) {
+  const env = await resolveMachineEnv(machine);
+  const text = await readText(agyPresetsPath(env), machine);
   if (text === null) return { presets: ["default"], problem: "" };
   return { presets: listAgyPresets(text), problem: parseAgyPresets(text).problem };
 }
 
-export async function readAgyGlobalSummary() {
-  return formatAgyGlobalSummary(parseAgyGlobalSettings(await readText(agyGlobalSettingsPath())));
+export async function readAgyGlobalSummary(machine = null) {
+  const env = await resolveMachineEnv(machine);
+  return formatAgyGlobalSummary(parseAgyGlobalSettings(await readText(agyGlobalSettingsPath(env), machine)));
 }
 
-export async function readCachedAgyModels() {
-  const own = parseAgyModelsCache((await readText(agyModelsCachePath())) ?? "");
+export async function readCachedAgyModels(machine = null, { localOnly = false } = {}) {
+  const own = parseAgyModelsCache((await readText(agyModelsCachePath(machine))) ?? "");
   if (own) return own;
-  return parseAgyModelsCache((await readText(homePath("AppData", "Local", "OmpLauncher", "agy-models.json"))) ?? "");
+  const on = normalizeMachine(machine);
+  if (localOnly && on !== null) return null;
+  const env = await resolveMachineEnv(on);
+  return parseAgyModelsCache((await readText(machinePath(env, "AppData", "Local", "OmpLauncher", "agy-models.json"), on)) ?? "");
 }
 
-export async function fetchAgyModels(cached) {
+export async function fetchAgyModels(cached, machine = null) {
   let outcome;
   try {
-    const result = await execCmd("agy", ["models"], 30000);
+    const result = await execCmd("agy", ["models"], 30000, machine);
     outcome = { code: result.code, stdout: result.stdout, error: result.code === 0 ? "" : result.stderr.trim() };
   } catch (error) {
     outcome = { code: -1, stdout: "", error: error.message };
   }
   const loaded = agyModelsAfterLoad(cached, outcome);
-  if (loaded.saveCache) await writeText(agyModelsCachePath(), formatAgyModelsCache(loaded.models));
+  if (loaded.saveCache) await writeText(agyModelsCachePath(machine), formatAgyModelsCache(loaded.models));
   return loaded;
 }
 
@@ -163,45 +209,47 @@ export async function openInTotalCommander(folder) {
   throw new Error("Total Commander was not found");
 }
 
-async function prepareOmp(choice) {
+async function prepareOmp(choice, env, machine) {
   if (isDefaultPreset(choice.preset)) return ompArgv("default", "");
   const name = choice.preset.trim();
-  const overlay = buildPresetOverlay((await readText(ompConfigPath())) ?? "", name);
+  const overlay = buildPresetOverlay((await readText(ompConfigPath(env), machine)) ?? "", name);
   if (overlay === "") throw new Error(`Model preset "${name}" not found`);
-  const path = joinPath(dataRoot(), "presets", `${name}.yml`);
-  await writeText(path, overlay);
+  const path = joinPath(env.dataRoot, "presets", `${name}.yml`);
+  await writeMachineText(path, overlay, machine);
   return ompArgv(name, path);
 }
 
-async function prepareAgyPresetDir(preset) {
-  const doc = parseAgyPresets((await readText(agyPresetsPath())) ?? "");
+async function prepareAgyPresetDir(preset, env, machine) {
+  const doc = parseAgyPresets((await readText(agyPresetsPath(env), machine)) ?? "");
   if (!doc.editable) throw new Error(doc.problem);
   const match = findAgyPreset(doc, preset);
   if (!match) throw new Error(`Agy preset "${preset.trim()}" not found`);
-  const result = await execCmd("agy", ["plugin", "list", "--json"], 15000);
+  const result = await execCmd("agy", ["plugin", "list", "--json"], 15000, machine);
   if (result.code !== 0) throw new Error(`agy plugin list failed (exit code ${result.code})`);
   const installed = parseAgyPlugins(result.stdout).map((plugin) => plugin.dir);
-  const dir = joinPath(dataRoot(), "agy-presets", match.name);
-  await writeText(joinPath(dir, ".agents", "plugins.json"), buildAgyPluginsManifest(installed, match.plugins));
+  const dir = joinPath(env.dataRoot, "agy-presets", match.name);
+  await writeMachineText(joinPath(dir, ".agents", "plugins.json"), buildAgyPluginsManifest(installed, match.plugins), machine);
   return dir;
 }
 
-async function prepareAgy(choice, models) {
-  const presetDir = isDefaultPreset(choice.preset) ? "" : await prepareAgyPresetDir(choice.preset);
+async function prepareAgy(choice, models, env, machine) {
+  const presetDir = isDefaultPreset(choice.preset) ? "" : await prepareAgyPresetDir(choice.preset, env, machine);
   const config = normalizeAgyConfig(choice.agyConfig);
   let settingsFile = "";
   if (config.mode === "orchestrator") {
     const json = buildAgyOrchestratorSettingsJson(models, config);
-    settingsFile = joinPath(dataRoot(), "agy-settings", agySessionSettingsFileName(json));
-    await writeText(settingsFile, json);
+    settingsFile = joinPath(env.dataRoot, "agy-settings", agySessionSettingsFileName(json));
+    await writeMachineText(settingsFile, json, machine);
   }
   return agyArgv({ preset: choice.preset, presetDir, model: config.mode === "single" ? config.model : "default", settingsFile });
 }
 
 export async function prepareLaunch(choice, models) {
-  const where = await execCmd("where", [choice.agent]);
-  if (where.code !== 0) throw new Error(`"${choice.agent}" was not found on PATH`);
-  const argv = choice.agent === "agy" ? await prepareAgy(choice, models) : await prepareOmp(choice);
+  const machine = normalizeMachine(choice.machine);
+  const env = await resolveMachineEnv(machine);
+  const where = await execCmd("where", [choice.agent], 30000, machine);
+  if (where.code !== 0) throw new Error(`"${choice.agent}" was not found on PATH${machine ? ` on ${machine}` : ""}`);
+  const argv = choice.agent === "agy" ? await prepareAgy(choice, models, env, machine) : await prepareOmp(choice, env, machine);
   const label = paneLabel(choice, choice.agent === "agy" ? agyConfigSummaryLabel(models, choice.agyConfig) : "");
   return { argv, label };
 }
@@ -212,9 +260,10 @@ function sleep(cx, ms) {
 
 const launchLock = createLaunchLock();
 
-async function renameNewPane(before, label, cx) {
-  for (let waited = 0; waited <= RENAME_WAIT_MS; waited += RENAME_STEP_MS) {
-    const added = findNewPane(before, panes());
+async function renameNewPane(before, label, machine, cx) {
+  const waitMs = normalizeMachine(machine) ? REMOTE_RENAME_WAIT_MS : RENAME_WAIT_MS;
+  for (let waited = 0; waited <= waitMs; waited += RENAME_STEP_MS) {
+    const added = findNewPane(before, panes(), machine);
     if (added) {
       run("pane.rename", { pane: added.pane, name: label });
       return true;
@@ -226,16 +275,20 @@ async function renameNewPane(before, label, cx) {
 
 export function launch(choice, target, models, cx) {
   return launchLock.run(async () => {
-    const { argv, label } = await prepareLaunch(choice, models);
+    const machine = normalizeMachine(choice.machine);
+    const normalizedChoice = { ...choice, machine };
+    const { argv, label } = await prepareLaunch(normalizedChoice, models);
     const before = new Set(panes().map((p) => p.pane));
-    const folder = choice.folder;
-    const { command, args } = launchCommand({ target, folder, argv, localSpace: focusedLocalSpace(spaces(), focused()) });
+    const folder = normalizedChoice.folder;
+    const matchingSpace = focusedSpaceForMachine(spaces(), focused(), machine);
+    const { command, args } = launchCommand({ target, folder, argv, machine, matchingSpace });
     run(command, args);
     try {
-      if (!(await renameNewPane(before, label, cx))) {
-        notify({ title: "APSam", body: `Started ${label}, but its pane did not appear within 2 s, so it has no name.`, level: "warning" });
+      if (!(await renameNewPane(before, label, machine, cx))) {
+        const secs = (machine ? REMOTE_RENAME_WAIT_MS : RENAME_WAIT_MS) / 1000;
+        notify({ title: "APSam", body: `Started ${label}, but its pane did not appear within ${secs} s, so it has no name.`, level: "warning" });
       }
-      await writeRecentFile(addRecent(await readRecentFile(), choice));
+      await writeRecentFile(addRecent(await readRecentFile(), normalizedChoice));
     } catch (error) {
       notify({ title: "APSam", body: `Started ${label}, but Recent was not updated: ${error.message}`, level: "warning" });
     }

@@ -1,6 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addRecent, loadRecent, removeRecent, serializeRecent, parseRecent, suggestFolders, RECENT_LIMIT } from '../mod/apsam/lib/recent.js';
+import {
+  addRecent,
+  loadRecent,
+  removeRecent,
+  serializeRecent,
+  parseRecent,
+  suggestFolders,
+  recentEntryKey,
+  RECENT_LIMIT,
+} from '../mod/apsam/lib/recent.js';
 
 const dflt = { mode: 'default', model: '', planner: '', executor: '' };
 const omp = (folder, preset) => ({ folder, agent: 'omp', preset, agyConfig: dflt });
@@ -79,10 +88,30 @@ test('Recent JSON round-trips and rejects broken text', () => {
   assert.equal(parseRecent(null), null);
 });
 
-test('suggestFolders lists Recent folders that contain the typed text', () => {
-  const list = [omp('D:\\APS\\APSam', 'p'), omp('D:\\APS\\iLumo', 'p'), omp('D:\\Work', 'p')];
-  assert.deepEqual(suggestFolders(list, 'aps'), ['D:\\APS\\APSam', 'D:\\APS\\iLumo']);
+test('suggestFolders lists Recent folders that contain the typed text and filters by machine', () => {
+  const list = [
+    omp('D:\\APS\\APSam', 'p'),
+    { ...omp('D:\\APS\\RemoteProj', 'p'), machine: 'workpc' },
+    omp('D:\\APS\\iLumo', 'p'),
+    omp('D:\\Work', 'p'),
+  ];
+  assert.deepEqual(suggestFolders(list, 'aps'), ['D:\\APS\\APSam', 'D:\\APS\\RemoteProj', 'D:\\APS\\iLumo']);
+  assert.deepEqual(suggestFolders(list, 'aps', 5, null), ['D:\\APS\\APSam', 'D:\\APS\\iLumo']);
+  assert.deepEqual(suggestFolders(list, 'aps', 5, 'WorkPC'), ['D:\\APS\\RemoteProj']);
   assert.deepEqual(suggestFolders(list, 'd:\\aps\\apsam'), []);
-  assert.deepEqual(suggestFolders(list, ''), ['D:\\APS\\APSam', 'D:\\APS\\iLumo', 'D:\\Work']);
-  assert.deepEqual(suggestFolders(list, '', 2), ['D:\\APS\\APSam', 'D:\\APS\\iLumo']);
+  assert.deepEqual(suggestFolders(list, ''), ['D:\\APS\\APSam', 'D:\\APS\\RemoteProj', 'D:\\APS\\iLumo', 'D:\\Work']);
+  assert.deepEqual(suggestFolders(list, '', 2), ['D:\\APS\\APSam', 'D:\\APS\\RemoteProj']);
+});
+
+test('Recent keeps same folder on local and remote machines separate and round-trips machine', () => {
+  let list = [];
+  list = addRecent(list, omp('D:\\Proj', 'p1'));
+  list = addRecent(list, { ...omp('D:\\Proj', 'p2'), machine: 'workpc' });
+  assert.equal(list.length, 2);
+  assert.equal(list[0].machine, 'workpc');
+  assert.equal('machine' in list[1], false);
+  assert.notEqual(recentEntryKey(list[0]), recentEntryKey(list[1]));
+
+  const parsed = parseRecent(serializeRecent(list));
+  assert.deepEqual(parsed, list);
 });
