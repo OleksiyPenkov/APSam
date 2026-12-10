@@ -347,16 +347,13 @@ export class DownloadView {
       .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(label))
       .child(svg("mods/apsam/chevron-down.svg").size(12).flex_none().text_color(t.muted));
     return Popup.new(`pop-${menuId}`, trigger)
-      .anchor("bottom_left")
       .when(open, (el) =>
         el.content(
           v_flex()
             .id(`menu-${menuId}`)
             .min_w(width)
-            .max_h(220)
             .mt(4)
             .p(4)
-            .overflow_y_scrollbar()
             .rounded(8)
             .border_1()
             .border_color(t.border)
@@ -367,27 +364,35 @@ export class DownloadView {
               cx.notify();
             })
             .on_scroll_wheel((_e, cx) => cx.stop_propagation())
-            .children(
-              items.map(([value, text], i) => {
-                const on = value === selected;
-                return h_flex()
-                  .id(`opt-${menuId}-${i}`)
-                  .px(10)
-                  .py(6)
-                  .gap(10)
-                  .items_center()
-                  .justify_between()
-                  .rounded(6)
-                  .cursor_pointer()
-                  .hover((s) => s.bg(t.hover))
-                  .on_click((_e, cx) => {
-                    onPick(value, cx);
-                    this.closeMenu();
-                    cx.notify();
-                  })
-                  .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(on ? t.foreground : t.muted).child(text))
-                  .when(on, (el) => el.child(svg(chromeIcon("check")).size(12).flex_none().text_color(t.accent)));
-              }),
+            .child(
+              v_flex()
+                .id(`menu-list-${menuId}`)
+                .w_full()
+                .max_h(320)
+                .overflow_y_scrollbar()
+                .children(
+                  items.map(([value, text], i) => {
+                    const on = value === selected;
+                    return h_flex()
+                      .id(`opt-${menuId}-${i}`)
+                      .flex_none()
+                      .px(10)
+                      .py(6)
+                      .gap(10)
+                      .items_center()
+                      .justify_between()
+                      .rounded(6)
+                      .cursor_pointer()
+                      .hover((s) => s.bg(t.hover))
+                      .on_click((_e, cx) => {
+                        onPick(value, cx);
+                        this.closeMenu();
+                        cx.notify();
+                      })
+                      .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(on ? t.foreground : t.muted).child(text))
+                      .when(on, (el) => el.child(svg(chromeIcon("check")).size(12).flex_none().text_color(t.accent)));
+                  }),
+                ),
             ),
         ),
       );
