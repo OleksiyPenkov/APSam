@@ -63,3 +63,18 @@ export function parseRecent(text) {
   }
   return Array.isArray(root) ? loadRecent(root) : null;
 }
+
+export function renameRecentPresets(list, renames, { agent = 'agy', machine = null } = {}) {
+  if (!renames || renames.length === 0) return { list: [...list], changed: false };
+  const targetMachine = machineKey(machine);
+  let changed = false;
+  const nextList = list.map((entry) => {
+    if (entry.agent !== agent || machineKey(entry.machine) !== targetMachine) return entry;
+    const presetLower = String(entry.preset ?? '').toLowerCase();
+    const match = renames.find((r) => String(r.from).toLowerCase() === presetLower);
+    if (!match || entry.preset === match.to) return entry;
+    changed = true;
+    return { ...entry, preset: match.to };
+  });
+  return { list: nextList, changed };
+}

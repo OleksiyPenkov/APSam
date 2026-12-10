@@ -2,7 +2,15 @@ import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle, Popup, h_resizable, resizable_panel } from "gpui-base";
 import { theme, props, closeOverlay, spaces, focused, machines, panes } from "herdr";
 import { normalizeFolder, folderName } from "./lib/paths.js";
-import { listedPreset, activeSpace, focusedSpaceForMachine, resolveLaunchTarget, paneLabel } from "./lib/launch.js";
+import {
+  listedPreset,
+  activeSpace,
+  focusedSpaceForMachine,
+  resolveLaunchTarget,
+  paneLabel,
+  isHomeFolderInput,
+  resolveLaunchFolder,
+} from "./lib/launch.js";
 import { normalizeMachine, machineKey, machineLabel, listMachineOptions, readMachineLast, writeMachineLast } from "./lib/remote.js";
 import { suggestFolders } from "./lib/recent.js";
 import {
@@ -21,9 +29,11 @@ import {
   pickEffortVariantIndex,
   agyConfigSummaryLabel,
 } from "./lib/agyModels.js";
+import { applyAgyPresetRenamesToName, agyPresetConfigForName } from "./lib/agyPresets.js";
 import {
   readOmpPresets,
   readAgyPresets,
+  liveAgyPresetsSync,
   readAgyGlobalSummary,
   readCachedAgyModels,
   fetchAgyModels,
@@ -34,7 +44,10 @@ import {
   readRecentFile,
   initFolderBrowser,
   listSubfolders,
+  localHomeFolder,
+  resolveMachineEnv,
 } from "./adapter.js";
+import { openAgyPresetEditor } from "./view-agy-presets.js";
 
 const TARGETS = [
   ["space", "New space", "plus"],
@@ -107,7 +120,7 @@ export class LaunchView {
     this.openMenu = null;
     this.closedMenu = null;
     this.recent = [];
-    this.folderInput = InputState.new({ value: start.folder, placeholder: "D:\\Projects\\Folder" });
+    this.folderInput = InputState.new({ value: start.folder, placeholder: "~ (home folder)" });
     this.folderInput.on("focus", (_e, cx) => {
       this.inputFocused = true;
       cx.notify();
@@ -125,7 +138,9 @@ export class LaunchView {
     this.handle = cx.focus_handle();
     this.handle.focus();
     this.ompPresets = { presets: ["default"], problem: "" };
-    this.agyPresets = { presets: ["default"], problem: "" };
+    this.agyPresets = { presets: ["default"], configs: {}, problem: "" };
+    this.machineHome = this.machine ? "" : localHomeFolder();
+    this.seenAgyPresetsSyncSeq = liveAgyPresetsSync()?.seq ?? 0;
     this.globalSummary = "";
     this.models = [];
     this.families = [];
@@ -157,12 +172,14 @@ export class LaunchView {
     const machine = this.machine;
     cx.spawn(async (cx) => {
       try {
-        const [ompPresets, agyPresets, globalSummary] = await Promise.all([
+        const [ompPresets, agyPresets, globalSummary, env] = await Promise.all([
           readOmpPresets(machine),
           readAgyPresets(machine),
           readAgyGlobalSummary(machine),
+          resolveMachineEnv(machine),
         ]);
         if (this.machineSeq !== seq) return;
+        this.machineHome = env.home;
         this.ompPresets = ompPresets;
         this.agyPresets = agyPresets;
         this.ompPreset = listedPreset(this.ompPresets.presets, this.ompPreset);
@@ -203,7 +220,9 @@ export class LaunchView {
     this.browserStatus = "";
     this.setFolder(nextFolder);
     this.ompPresets = { presets: ["default"], problem: "" };
-    this.agyPresets = { presets: ["default"], problem: "" };
+    this.agyPresets = { presets: ["default"], configs: {}, problem: "" };
+    this.machineHome = this.machine ? "" : localHomeFolder();
+    this.seenAgyPresetsSyncSeq = liveAgyPresetsSync()?.seq ?? 0;
     this.globalSummary = "";
     this.models = [];
     this.families = [];
@@ -260,11 +279,8 @@ export class LaunchView {
           }
           this.browserStatus = `Folder not found: ${norm}`;
         } else {
-          const docs = this.roots.find((r) => r.label === "Documents") ?? this.roots[0];
-          if (docs) {
-            this.navigate(docs.path, "new", cx);
-            return;
-          }
+          this.folderText = "";
+          this.picked = "";
         }
       } catch (error) {
         if (this.machineSeq !== seq) return;
@@ -293,7 +309,17 @@ export class LaunchView {
   }
 
   navigate(rawPath, kind, cx) {
-    const path = normalizeFolder(rawPath);
+    const raw = String(rawPath ?? "").trim();
+    if (raw === "") {
+      this.folderText = "";
+      this.picked = "";
+      this.browserStatus = "";
+      this.showSuggest = false;
+      cx.notify();
+      return;
+    }
+    const targetRaw = raw === "~" && this.machineHome ? this.machineHome : raw;
+    const path = normalizeFolder(targetRaw);
     if (!path) {
       this.browserStatus = "Not a valid absolute folder path";
       cx.notify();
@@ -413,9 +439,9 @@ export class LaunchView {
     });
   }
 
-  setModels(models) {
+  setModels(models, explicitSeed = null) {
     const keep = this.currentConfig();
-    const seed = keep.mode === "default" ? this.startConfig : keep;
+    const seed = explicitSeed ?? (keep.mode === "default" ? this.startConfig : keep);
     this.models = models;
     this.families = buildAgyModelFamilies(models, [seed.model, seed.planner, seed.executor].filter(Boolean));
     for (const [role, id] of [
@@ -426,6 +452,19 @@ export class LaunchView {
       const found = findAgyModelFamilyAndVariant(this.families, id);
       this.pick[role] = found.family >= 0 ? [found.family, found.variant] : this.families.length > 0 ? [0, pickEffortVariantIndex(this.families[0], "")] : [-1, -1];
     }
+  }
+
+  applyAgyConfig(config) {
+    const normalized = normalizeAgyConfig(config);
+    this.startConfig = normalized;
+    this.mode = normalized.mode;
+    this.openMenu = null;
+    this.setModels(this.models, normalized);
+  }
+
+  selectAgyPreset(name) {
+    this.agyPreset = name;
+    this.applyAgyConfig(agyPresetConfigForName(this.agyPresets.configs, name));
   }
 
   variantId(role) {
@@ -442,7 +481,7 @@ export class LaunchView {
   choice() {
     return {
       machine: this.machine,
-      folder: normalizeFolder(this.browser.current() || this.folderText) ?? "",
+      folder: resolveLaunchFolder(this.folderText, this.browser.current(), this.machineHome),
       agent: this.agent,
       preset: this.agent === "agy" ? this.agyPreset : this.ompPreset,
       agyConfig: this.agent === "agy" ? this.currentConfig() : defaultAgyConfig(),
@@ -457,11 +496,12 @@ export class LaunchView {
   }
 
   folderError() {
-    if (this.folderText.trim() === "") return "Choose a folder";
+    if (isHomeFolderInput(this.folderText)) return "";
     return normalizeFolder(this.folderText) === null ? "Not a valid absolute folder path" : "";
   }
 
   folderPendingNav() {
+    if (isHomeFolderInput(this.folderText)) return false;
     return this.folderError() === "" && folderKey(this.folderText) !== folderKey(this.browser.current());
   }
 
@@ -472,13 +512,16 @@ export class LaunchView {
   }
 
   canLaunch() {
+    const folderReady = isHomeFolderInput(this.folderText)
+      ? this.machineHome !== "" || !this.machine
+      : this.browser.current() !== "";
     return (
       !this.busy &&
       !this.browserLoading &&
       !this.selectedMachineUnavailable() &&
       this.folderError() === "" &&
       !this.folderPendingNav() &&
-      this.browser.current() !== "" &&
+      folderReady &&
       this.configError() === ""
     );
   }
@@ -495,7 +538,7 @@ export class LaunchView {
         await launch(choice, target, this.models, cx);
         writeLast(
           writeMachineLast(readLast(), this.machine, {
-            folder: choice.folder,
+            folder: isHomeFolderInput(this.folderText) ? "" : choice.folder,
             agent: this.agent,
             ompPreset: this.ompPreset,
             agyPreset: this.agyPreset,
@@ -676,9 +719,11 @@ export class LaunchView {
 
   configCard(presets, preset, t) {
     const presetItems = presets.presets.map((p) => [p, p]);
-    const presetControl = presets.presets.length <= 5
+    const useSegmented =
+      presets.presets.length <= 5 && presets.presets.reduce((n, p) => n + p.length, 0) <= 44;
+    const presetControl = useSegmented
       ? this.segmented("preset", presetItems, preset, (p) => {
-          if (this.agent === "agy") this.agyPreset = p;
+          if (this.agent === "agy") this.selectAgyPreset(p);
           else this.ompPreset = p;
         }, t)
       : this.dropdown(
@@ -687,12 +732,41 @@ export class LaunchView {
           presetItems,
           preset,
           (p) => {
-            if (this.agent === "agy") this.agyPreset = p;
+            if (this.agent === "agy") this.selectAgyPreset(p);
             else this.ompPreset = p;
           },
           t,
           200,
         ).w(200);
+    const presetRowControl =
+      this.agent === "agy" && !this.machine
+        ? h_flex()
+            .gap(6)
+            .items_center()
+            .child(presetControl)
+            .child(
+              h_flex()
+                .id("edit-agy-presets")
+                .h(28)
+                .px(9)
+                .items_center()
+                .rounded(7)
+                .border_1()
+                .border_color(t.input)
+                .bg(t.raised)
+                .text_size(12)
+                .text_color(t.foreground)
+                .cursor_pointer()
+                .tooltip("Edit agy plugin presets")
+                .hover((s) => s.bg(t.hover))
+                .on_click((_e, cx) => {
+                  this.closeMenu();
+                  cx.notify();
+                  openAgyPresetEditor(this.agyPreset);
+                })
+                .child("Edit…"),
+            )
+        : presetControl;
 
     const card = v_flex()
       .w_full()
@@ -712,7 +786,7 @@ export class LaunchView {
               .items_center()
               .justify_between()
               .child(div().flex_none().text_size(12.5).text_color(t.muted).child(this.agent === "agy" ? "Plugin preset" : "Model preset"))
-              .child(presetControl),
+              .child(presetRowControl),
           )
           .when(presets.problem !== "", (el) => el.child(div().text_size(11.5).text_color(t.ansi3).child(presets.problem))),
       );
@@ -949,7 +1023,8 @@ export class LaunchView {
     const shownTarget = resolveLaunchTarget(this.target, matchingSpace);
     const choice = this.choice();
     const modelLabel = this.agent === "agy" ? agyConfigSummaryLabel(this.models, choice.agyConfig) : "";
-    const summaryText = [this.machine, folderName(choice.folder), paneLabel(choice, modelLabel)].filter(Boolean).join(" · ");
+    const folderLabel = isHomeFolderInput(this.folderText) ? "~" : folderName(choice.folder);
+    const summaryText = [this.machine, folderLabel, paneLabel(choice, modelLabel)].filter(Boolean).join(" · ");
     const targetHint =
       currentSpace && !hasMatchingSpace
         ? `Focused space is on ${machineLabel(currentSpace.machine)} · opens new space`
@@ -1172,6 +1247,18 @@ export class LaunchView {
   }
 
   render() {
+    const sync = liveAgyPresetsSync();
+    if (sync && sync.seq !== this.seenAgyPresetsSyncSeq) {
+      this.seenAgyPresetsSyncSeq = sync.seq;
+      if (!this.machine) {
+        this.agyPresets = { presets: sync.presets, configs: sync.configs ?? {}, problem: sync.problem };
+        const nextPreset = listedPreset(
+          this.agyPresets.presets,
+          applyAgyPresetRenamesToName(this.agyPreset, sync.renames),
+        );
+        this.selectAgyPreset(nextPreset);
+      }
+    }
     const t = theme();
     return div()
       .id("apsam-launch")

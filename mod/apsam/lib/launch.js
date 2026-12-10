@@ -1,4 +1,4 @@
-import { isDefaultPreset, DEFAULT_PRESET, folderName } from './paths.js';
+import { isDefaultPreset, DEFAULT_PRESET, folderName, normalizeFolder } from './paths.js';
 import { normalizeMachine, machineKey } from './remote.js';
 
 const DOT = ' · ';
@@ -44,6 +44,16 @@ export function pillText(entry, modelLabel) {
 export function listedPreset(presets, name) {
   const target = String(name ?? '').trim().toLowerCase();
   return presets.find((p) => p.toLowerCase() === target) ?? DEFAULT_PRESET;
+}
+
+export function isHomeFolderInput(text) {
+  const raw = String(text ?? '').trim();
+  return raw === '' || raw === '~';
+}
+
+export function resolveLaunchFolder(folderText, browserCurrent, homeFolder) {
+  if (isHomeFolderInput(folderText)) return normalizeFolder(homeFolder) ?? '';
+  return normalizeFolder(browserCurrent || folderText) ?? '';
 }
 
 function matchesMachineId(id, machine) {

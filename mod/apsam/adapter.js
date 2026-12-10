@@ -2,7 +2,18 @@ import { exec, readTextFile, writeTextFile, appHome, home, checking, run, spaces
 import { joinPath, isDefaultPreset, normalizeFolder } from "./lib/paths.js";
 import { agyReport } from "./lib/quota.js";
 import { buildPresetOverlay, parsePresets, listPresets } from "./lib/presetConfig.js";
-import { parseAgyPresets, listAgyPresets, findAgyPreset, parseAgyPlugins, buildAgyPluginsManifest } from "./lib/agyPresets.js";
+import {
+  parseAgyPresets,
+  listAgyPresets,
+  findAgyPreset,
+  parseAgyPlugins,
+  buildAgyPluginsManifest,
+  formatAgyPresets,
+  sameAgyPresets,
+  applyAgyPresetRenamesToName,
+  buildCleanAgyOverlaysScript,
+  agyPresetConfigMap,
+} from "./lib/agyPresets.js";
 import {
   normalizeAgyConfig,
   agyConfigSummaryLabel,
@@ -14,7 +25,7 @@ import {
   parseAgyGlobalSettings,
   formatAgyGlobalSummary,
 } from "./lib/agyModels.js";
-import { ompArgv, agyArgv, paneLabel, createLaunchLock, findNewPane, focusedSpaceForMachine, launchCommand } from "./lib/launch.js";
+import { ompArgv, agyArgv, paneLabel, createLaunchLock, findNewPane, focusedSpaceForMachine, launchCommand, listedPreset } from "./lib/launch.js";
 import {
   normalizeMachine,
   machineKey,
@@ -22,8 +33,10 @@ import {
   parseRemoteEnvOutput,
   buildWriteRemoteFileScript,
   machineCacheFileName,
+  readMachineLast,
+  writeMachineLast,
 } from "./lib/remote.js";
-import { addRecent, parseRecent, serializeRecent } from "./lib/recent.js";
+import { addRecent, parseRecent, serializeRecent, renameRecentPresets } from "./lib/recent.js";
 import { importLauncherIni } from "./lib/launcherIni.js";
 import { parseInstallDir, tcPowerShellCommand } from "./lib/totalCommander.js";
 import {
@@ -46,6 +59,7 @@ import {
 const LAST_KEY = "apsam.last";
 const RECENT_KEY = "apsam.recent";
 const DOWNLOAD_DIR_KEY = "apsam.downloadDir";
+const AGY_PRESETS_SYNC_KEY = "apsam.agyPresetsSync";
 const RENAME_WAIT_MS = 2000;
 const REMOTE_RENAME_WAIT_MS = 5000;
 const RENAME_STEP_MS = 100;
@@ -57,6 +71,10 @@ export function dataRoot() {
 
 export function homePath(...parts) {
   return joinPath(home(), ...parts);
+}
+
+export function localHomeFolder() {
+  return normalizeFolder(home()) ?? home();
 }
 
 export function readText(path, machine = null) {
@@ -137,10 +155,32 @@ export async function agyQuotaReport(now) {
 
 const machinePath = (env, ...parts) => joinPath(env.home, ...parts);
 const ompConfigPath = (env) => machinePath(env, ".omp", "agent", "config.yml");
-const agyPresetsPath = (env) => machinePath(env, "AppData", "Local", "OmpLauncher", "agy-presets.json");
+const localAgyPresetsPath = () => joinPath(dataRoot(), "agy-presets.json");
+const localAgyPresetsBakPath = () => joinPath(dataRoot(), "agy-presets.json.bak");
+const localAgyOverlaysRoot = () => joinPath(dataRoot(), "agy-presets");
+const legacyAgyPresetsPath = (env) => machinePath(env, "AppData", "Local", "OmpLauncher", "agy-presets.json");
+const remoteAgyPresetsPath = (env) => joinPath(env.dataRoot, "agy-presets.json");
 const agyGlobalSettingsPath = (env) => machinePath(env, ".gemini", "antigravity-cli", "settings.json");
 const agyModelsCachePath = (machine = null) => joinPath(dataRoot(), machineCacheFileName(machine));
 const recentPath = () => joinPath(dataRoot(), "recent.json");
+
+async function readLocalAgyPresetsText() {
+  const own = await readText(localAgyPresetsPath());
+  if (own !== null) return own;
+  const legacy = await readText(homePath("AppData", "Local", "OmpLauncher", "agy-presets.json"));
+  if (legacy === null) return null;
+  if (parseAgyPresets(legacy).editable) await writeText(localAgyPresetsPath(), legacy);
+  return legacy;
+}
+
+async function readAgyPresetsText(env, machine = null) {
+  if (!normalizeMachine(machine)) return readLocalAgyPresetsText();
+  const [own, legacy] = await Promise.all([
+    readText(remoteAgyPresetsPath(env), machine),
+    readText(legacyAgyPresetsPath(env), machine),
+  ]);
+  return own ?? legacy;
+}
 
 export async function readOmpPresets(machine = null) {
   const env = await resolveMachineEnv(machine);
@@ -150,9 +190,61 @@ export async function readOmpPresets(machine = null) {
 
 export async function readAgyPresets(machine = null) {
   const env = await resolveMachineEnv(machine);
-  const text = await readText(agyPresetsPath(env), machine);
-  if (text === null) return { presets: ["default"], problem: "" };
-  return { presets: listAgyPresets(text), problem: parseAgyPresets(text).problem };
+  const text = await readAgyPresetsText(env, machine);
+  if (text === null) return { presets: ["default"], configs: {}, problem: "" };
+  const doc = parseAgyPresets(text);
+  return { presets: listAgyPresets(text), configs: agyPresetConfigMap(doc), problem: doc.problem };
+}
+
+export function liveAgyPresetsSync() {
+  return shared(AGY_PRESETS_SYNC_KEY) ?? null;
+}
+
+export async function readLocalAgyPresetsDocument() {
+  const path = localAgyPresetsPath();
+  const text = await readLocalAgyPresetsText();
+  if (text === null) return { presets: [], editable: true, problem: "", path };
+  return { ...parseAgyPresets(text), path };
+}
+
+export async function fetchLocalAgyPlugins() {
+  const result = await execCmd("agy", ["plugin", "list", "--json"], 15000);
+  if (result.code !== 0) throw new Error(result.stderr.trim() || `agy plugin list failed (exit code ${result.code})`);
+  return parseAgyPlugins(result.stdout);
+}
+
+export async function saveLocalAgyPresets(presets, renames = []) {
+  const newText = formatAgyPresets(presets);
+  const check = parseAgyPresets(newText);
+  if (!check.editable || !sameAgyPresets(check.presets, presets)) {
+    throw new Error("Not saved: formatted presets do not read back the same");
+  }
+  const path = localAgyPresetsPath();
+  const existing = await readText(path);
+  if (existing !== null) await writeText(localAgyPresetsBakPath(), existing);
+  await writeText(path, newText);
+  try {
+    const script = buildCleanAgyOverlaysScript(localAgyOverlaysRoot(), check.presets.map((p) => p.name));
+    await execCmd("powershell", ["-NoProfile", "-Command", script], 15000);
+  } catch {}
+  if (renames.length > 0) {
+    const recent = await readRecentFile();
+    const { list, changed } = renameRecentPresets(recent, renames, { agent: "agy", machine: null });
+    if (changed) await writeRecentFile(list);
+  }
+  const presetNames = listAgyPresets(newText);
+  const storedLast = readLast();
+  const localLast = readMachineLast(storedLast, null);
+  if (localLast?.agyPreset) {
+    const nextPreset = listedPreset(presetNames, applyAgyPresetRenamesToName(localLast.agyPreset, renames));
+    if (nextPreset !== localLast.agyPreset) {
+      writeLast(writeMachineLast(storedLast, null, { ...localLast, agyPreset: nextPreset }));
+    }
+  }
+  const configs = agyPresetConfigMap(check);
+  const prevSeq = shared(AGY_PRESETS_SYNC_KEY)?.seq ?? 0;
+  setShared(AGY_PRESETS_SYNC_KEY, { seq: prevSeq + 1, presets: presetNames, configs, problem: "", renames });
+  return { path, presets: check.presets, names: presetNames, configs };
 }
 
 export async function readAgyGlobalSummary(machine = null) {
@@ -278,7 +370,7 @@ async function prepareOmp(choice, env, machine) {
 }
 
 async function prepareAgyPresetDir(preset, env, machine) {
-  const doc = parseAgyPresets((await readText(agyPresetsPath(env), machine)) ?? "");
+  const doc = parseAgyPresets((await readAgyPresetsText(env, machine)) ?? "");
   if (!doc.editable) throw new Error(doc.problem);
   const match = findAgyPreset(doc, preset);
   if (!match) throw new Error(`Agy preset "${preset.trim()}" not found`);
@@ -334,7 +426,8 @@ async function renameNewPane(before, label, machine, cx) {
 export function launch(choice, target, models, cx) {
   return launchLock.run(async () => {
     const machine = normalizeMachine(choice.machine);
-    const normalizedChoice = { ...choice, machine };
+    const resolvedFolder = normalizeFolder(choice.folder) ?? (await resolveMachineEnv(machine)).home;
+    const normalizedChoice = { ...choice, machine, folder: resolvedFolder };
     const { argv, label } = await prepareLaunch(normalizedChoice, models);
     const before = new Set(panes().map((p) => p.pane));
     const folder = normalizedChoice.folder;

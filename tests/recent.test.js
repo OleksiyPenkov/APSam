@@ -8,6 +8,7 @@ import {
   parseRecent,
   suggestFolders,
   recentEntryKey,
+  renameRecentPresets,
   RECENT_LIMIT,
 } from '../mod/apsam/lib/recent.js';
 
@@ -114,4 +115,23 @@ test('Recent keeps same folder on local and remote machines separate and round-t
 
   const parsed = parseRecent(serializeRecent(list));
   assert.deepEqual(parsed, list);
+});
+
+test('renameRecentPresets updates only matching local agy entries', () => {
+  const list = [
+    agy('D:\\A', 'OldRole'),
+    omp('D:\\B', 'OldRole'),
+    { ...agy('D:\\C', 'OldRole'), machine: 'workpc' },
+    agy('D:\\D', 'KeepRole'),
+  ];
+  const same = renameRecentPresets(list, [{ from: 'Missing', to: 'NewRole' }]);
+  assert.equal(same.changed, false);
+  assert.deepEqual(same.list, list);
+
+  const res = renameRecentPresets(list, [{ from: 'oldrole', to: 'NewRole' }]);
+  assert.equal(res.changed, true);
+  assert.equal(res.list[0].preset, 'NewRole');
+  assert.equal(res.list[1].preset, 'OldRole');
+  assert.equal(res.list[2].preset, 'OldRole');
+  assert.equal(res.list[3].preset, 'KeepRole');
 });

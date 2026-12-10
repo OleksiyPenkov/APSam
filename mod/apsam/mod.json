@@ -7,6 +7,7 @@
   ],
   "palette": [
     { "title": "APSam: New agent", "command": "mod.open", "args": { "name": "apsam" }, "words": "launch omp agy" },
+    { "title": "APSam: Edit agy presets", "command": "apsam.edit-agy-presets", "words": "roles plugins presets agy" },
     { "title": "APSam: Save remote file", "command": "apsam.save-remote-file", "words": "download transfer copy scp" },
     { "title": "APSam: Refresh quota", "command": "apsam.refresh-quota", "words": "usage limits" }
   ]

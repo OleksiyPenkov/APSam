@@ -5,8 +5,16 @@ import { LaunchView } from "./view-launch.js";
 import { PanelView } from "./view-panel.js";
 import { CtrlCGuardView } from "./view-ctrl-c-guard.js";
 import { DownloadView } from "./view-download.js";
+import { AgyPresetEditorView } from "./view-agy-presets.js";
 
-const VIEWS = { quota: QuotaView, launch: LaunchView, panel: PanelView, guard: CtrlCGuardView, download: DownloadView };
+const VIEWS = {
+  quota: QuotaView,
+  launch: LaunchView,
+  panel: PanelView,
+  guard: CtrlCGuardView,
+  download: DownloadView,
+  "agy-presets": AgyPresetEditorView,
+};
 
 function viewName() {
   return props()?.view ?? "launch";

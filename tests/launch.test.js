@@ -13,6 +13,8 @@ import {
   focusedLocalSpace,
   resolveLaunchTarget,
   launchCommand,
+  isHomeFolderInput,
+  resolveLaunchFolder,
 } from '../mod/apsam/lib/launch.js';
 
 const dflt = { mode: 'default', model: '', planner: '', executor: '' };
@@ -212,4 +214,17 @@ test('launchCommand targets this computer for space.new and uses local space for
       args: { name: 'APS', folder: 'D:\\APS', argv: ['omp'], machine: '', focus: true },
     });
   }
+});
+
+test('isHomeFolderInput and resolveLaunchFolder fall back to home when no folder is selected', () => {
+  assert.equal(isHomeFolderInput(''), true);
+  assert.equal(isHomeFolderInput('   '), true);
+  assert.equal(isHomeFolderInput('~'), true);
+  assert.equal(isHomeFolderInput(' ~ '), true);
+  assert.equal(isHomeFolderInput('D:\\APS'), false);
+
+  assert.equal(resolveLaunchFolder('', 'D:\\Ignored', 'C:\\Users\\Admin'), 'C:\\Users\\Admin');
+  assert.equal(resolveLaunchFolder('~', 'D:\\Ignored', 'C:\\Users\\Admin\\'), 'C:\\Users\\Admin');
+  assert.equal(resolveLaunchFolder('D:\\APS\\APSam', 'D:\\APS\\APSam', 'C:\\Users\\Admin'), 'D:\\APS\\APSam');
+  assert.equal(resolveLaunchFolder('D:\\APS', '', 'C:\\Users\\Admin'), 'D:\\APS');
 });
