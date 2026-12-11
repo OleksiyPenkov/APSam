@@ -187,8 +187,6 @@ export class PanelView {
       .size_full()
       .min_h(0)
       .bg(t.chrome)
-      .border_b(1)
-      .border_color(t.border)
       .px(6)
       .pt(6)
       .pb(4)

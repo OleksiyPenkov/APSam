@@ -14,7 +14,7 @@ Design: `docs/superpowers/specs/2026-11-27-apsam-design.md`.
 
 ## Install
 
-Requirements: herdr-app 0.1.18 or later, `omp` and `agy` on `PATH`, Node 24 (only for the tests).
+Requirements: herdr-app 0.1.19 or later, `omp` and `agy` on `PATH`, Node 24 (only for the tests).
 
 ```powershell
 powershell -NoProfile -File tools\install.ps1

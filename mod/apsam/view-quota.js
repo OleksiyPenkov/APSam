@@ -127,8 +127,6 @@ export class QuotaView {
       .size_full()
       .min_h(0)
       .bg(t.chrome)
-      .border_t(1)
-      .border_color(t.border)
       .px(12)
       .py(6)
       .gap(4)
