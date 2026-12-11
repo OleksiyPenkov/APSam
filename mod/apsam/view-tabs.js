@@ -347,7 +347,7 @@ export class TabsView {
     const footFill = (side) =>
       svg(`mods/apsam/foot-${side}-fill.svg`).w(10).h(9).absolute().bottom(0).text_color(sheetColor ?? t.background);
     const footStroke = (side) =>
-      svg(`mods/apsam/foot-${side}-stroke.svg`).w(10).h(9).absolute().bottom(0).text_color(t.accent);
+      svg(`mods/apsam/foot-${side}-stroke.svg`).w(10).h(9).absolute().bottom(0).text_color("#4a6a8a");
     const item = (c, i) => {
       const lead = allPanes.find((p) => p.tab === c.id && p.program?.agent) ?? allPanes.find((p) => p.tab === c.id);
       const program = lead?.program;
@@ -370,7 +370,7 @@ export class TabsView {
             .border_t(1)
             .border_l(1)
             .border_r(1)
-            .border_color(t.accent)
+            .border_color("#4a6a8a")
             .font_medium()
             .when(Number.isFinite(tabWidth), (tabEl) => tabEl.max_w(Math.max(0, tabWidth - (compact ? 0 : 18))).tooltip(name)),
         )
