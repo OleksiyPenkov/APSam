@@ -339,7 +339,10 @@
           },
           "window_drag": true,
           "content": {
-            "mod": "sheet-tabs"
+            "mod": "apsam",
+            "props": {
+              "view": "tabs"
+            }
           }
         },
         {

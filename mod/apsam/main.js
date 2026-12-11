@@ -6,6 +6,7 @@ import { PanelView } from "./view-panel.js";
 import { CtrlCGuardView } from "./view-ctrl-c-guard.js";
 import { DownloadView } from "./view-download.js";
 import { AgyPresetEditorView } from "./view-agy-presets.js";
+import { TabsView } from "./view-tabs.js";
 
 const VIEWS = {
   quota: QuotaView,
@@ -14,6 +15,7 @@ const VIEWS = {
   guard: CtrlCGuardView,
   download: DownloadView,
   "agy-presets": AgyPresetEditorView,
+  tabs: TabsView,
 };
 
 function viewName() {
