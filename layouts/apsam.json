@@ -388,7 +388,7 @@
                       },
                       "focus": {
                         "width": 1,
-                        "color": "#4a6a8a"
+                        "color": "#1d2d3d"
                       },
                       "focus_lone": true,
                       "veil": 0.15,

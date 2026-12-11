@@ -340,20 +340,18 @@ export class TabsView {
         .on_mouse_down("left", stop)
         .on_click(action)
         .child(icon);
-    const onSheet = allPanes.filter((p) => p.tab === selected);
-    const sheetColor = (onSheet.find((p) => p.zoomed) ?? (onSheet.length === 1 ? onSheet[0] : null))?.program_background ?? null;
-    const sheetInk = sheetColor && inkOn(sheetColor);
-    const closeInk = sheetColor && mix(sheetColor, sheetInk, 0.78);
+    const frameColor = "#1d2d3d";
+    const activeInk = inkOn(frameColor);
+    const closeInk = mix(frameColor, activeInk, 0.78);
     const footFill = (side) =>
-      svg(`mods/apsam/foot-${side}-fill.svg`).w(10).h(9).absolute().bottom(0).text_color(sheetColor ?? t.background);
+      svg(`mods/apsam/foot-${side}-fill.svg`).w(10).h(9).absolute().bottom(0).text_color(frameColor);
     const footStroke = (side) =>
-      svg(`mods/apsam/foot-${side}-stroke.svg`).w(10).h(9).absolute().bottom(0).text_color("#4a6a8a");
+      svg(`mods/apsam/foot-${side}-stroke.svg`).w(10).h(9).absolute().bottom(0).text_color(frameColor);
     const item = (c, i) => {
       const lead = allPanes.find((p) => p.tab === c.id && p.program?.agent) ?? allPanes.find((p) => p.tab === c.id);
       const program = lead?.program;
       const name = label(c, lead);
-      const programSheet = c.active && sheetColor;
-      const ink = c.active ? sheetInk ?? t.foreground : t.muted;
+      const ink = c.active ? activeInk : t.muted;
       const squeeze = c.active && narrowTab;
       const tab = h_flex()
         .id(`tab-${c.id}`)
@@ -366,15 +364,15 @@ export class TabsView {
         .text_size(12.5)
         .when(c.active, (el) =>
           el
-            .bg(sheetColor ?? t.background)
+            .bg(frameColor)
             .border_t(1)
             .border_l(1)
             .border_r(1)
-            .border_color("#4a6a8a")
+            .border_color(frameColor)
             .font_medium()
             .when(Number.isFinite(tabWidth), (tabEl) => tabEl.max_w(Math.max(0, tabWidth - (compact ? 0 : 18))).tooltip(name)),
         )
-        .when(!programSheet, (el) => el.hover((s) => s.bg(t.hover)))
+        .when(!c.active, (el) => el.hover((s) => s.bg(t.hover)))
         .text_color(ink)
         .on_mouse_down("left", (e, cx) => {
           cx.stop_propagation();
