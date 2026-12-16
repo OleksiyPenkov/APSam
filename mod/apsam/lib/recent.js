@@ -5,7 +5,8 @@ import { normalizeMachine, machineKey } from './remote.js';
 export const RECENT_LIMIT = 15;
 
 export function recentEntryKey(entry) {
-  return `${machineKey(entry?.machine)}\0${String(entry?.folder ?? '').toLowerCase()}`;
+  const project = entry?.agent === 'agy' && !normalizeMachine(entry?.machine) ? String(entry?.projectId ?? '').trim().toLowerCase() : '';
+  return `${machineKey(entry?.machine)}\0${String(entry?.folder ?? '').toLowerCase()}\0${project}`;
 }
 
 function makeEntry(choice) {
@@ -15,7 +16,16 @@ function makeEntry(choice) {
   const agent = choice.agent === 'agy' ? 'agy' : 'omp';
   const preset = String(choice.preset ?? '').trim() || DEFAULT_PRESET;
   const agyConfig = agent === 'agy' ? normalizeAgyConfig(choice.agyConfig) : defaultAgyConfig();
-  return machine ? { machine, folder, agent, preset, agyConfig } : { folder, agent, preset, agyConfig };
+  const entry = machine ? { machine, folder, agent, preset, agyConfig } : { folder, agent, preset, agyConfig };
+  if (agent === 'agy' && !machine) {
+    const projectId = String(choice.projectId ?? '').trim();
+    if (projectId !== '') {
+      entry.projectId = projectId;
+      const projectName = String(choice.projectName ?? '').trim();
+      if (projectName !== '') entry.projectName = projectName;
+    }
+  }
+  return entry;
 }
 
 export function addRecent(list, choice) {
@@ -76,5 +86,35 @@ export function renameRecentPresets(list, renames, { agent = 'agy', machine = nu
     changed = true;
     return { ...entry, preset: match.to };
   });
+  return { list: nextList, changed };
+}
+
+export function updateRecentProject(list, projectId, nextName = '') {
+  const target = String(projectId ?? '').trim().toLowerCase();
+  if (target === '') return { list: [...(list ?? [])], changed: false };
+  const cleanName = String(nextName ?? '').trim();
+  let changed = false;
+  const nextList = [];
+  const seen = new Set();
+  for (const entry of list ?? []) {
+    let next = entry;
+    if (entry.agent === 'agy' && !normalizeMachine(entry.machine) && String(entry.projectId ?? '').trim().toLowerCase() === target) {
+      if (cleanName === '') {
+        const { projectId: _pid, projectName: _pname, ...rest } = entry;
+        next = rest;
+        changed = true;
+      } else if (entry.projectName !== cleanName) {
+        next = { ...entry, projectName: cleanName };
+        changed = true;
+      }
+    }
+    const key = recentEntryKey(next);
+    if (seen.has(key)) {
+      changed = true;
+      continue;
+    }
+    seen.add(key);
+    nextList.push(next);
+  }
   return { list: nextList, changed };
 }

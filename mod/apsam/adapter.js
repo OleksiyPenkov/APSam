@@ -36,7 +36,18 @@ import {
   readMachineLast,
   writeMachineLast,
 } from "./lib/remote.js";
-import { addRecent, parseRecent, serializeRecent, renameRecentPresets } from "./lib/recent.js";
+import { addRecent, parseRecent, serializeRecent, renameRecentPresets, updateRecentProject } from "./lib/recent.js";
+import {
+  formatAgyProjectFile,
+  parseProjectPrefs,
+  serializeProjectPrefs,
+  updateProjectPref,
+  removeProjectPref,
+  renameProjectPrefsPresets,
+  buildListAgyProjectsScript,
+  parseListAgyProjectsOutput,
+  buildDeleteAgyProjectScript,
+} from "./lib/agyProjects.js";
 import { importLauncherIni } from "./lib/launcherIni.js";
 import { parseInstallDir, tcPowerShellCommand } from "./lib/totalCommander.js";
 import {
@@ -60,6 +71,7 @@ const LAST_KEY = "apsam.last";
 const RECENT_KEY = "apsam.recent";
 const DOWNLOAD_DIR_KEY = "apsam.downloadDir";
 const AGY_PRESETS_SYNC_KEY = "apsam.agyPresetsSync";
+const AGY_PROJECTS_SYNC_KEY = "apsam.agyProjectsSync";
 const RENAME_WAIT_MS = 2000;
 const REMOTE_RENAME_WAIT_MS = 5000;
 const RENAME_STEP_MS = 100;
@@ -163,6 +175,9 @@ const remoteAgyPresetsPath = (env) => joinPath(env.dataRoot, "agy-presets.json")
 const agyGlobalSettingsPath = (env) => machinePath(env, ".gemini", "antigravity-cli", "settings.json");
 const agyModelsCachePath = (machine = null) => joinPath(dataRoot(), machineCacheFileName(machine));
 const recentPath = () => joinPath(dataRoot(), "recent.json");
+const localAgyProjectsRoot = () => homePath(".gemini", "config", "projects");
+const localAgyProjectPath = (id) => joinPath(localAgyProjectsRoot(), `${id}.json`);
+const projectPrefsPath = () => joinPath(dataRoot(), "project-prefs.json");
 
 async function readLocalAgyPresetsText() {
   const own = await readText(localAgyPresetsPath());
@@ -231,6 +246,15 @@ export async function saveLocalAgyPresets(presets, renames = []) {
     const recent = await readRecentFile();
     const { list, changed } = renameRecentPresets(recent, renames, { agent: "agy", machine: null });
     if (changed) await writeRecentFile(list);
+    const prefs = await readProjectPrefs();
+    const renamedPrefs = renameProjectPrefsPresets(prefs, renames);
+    if (renamedPrefs.changed) {
+      await writeProjectPrefs(renamedPrefs.prefs);
+      const prevProj = shared(AGY_PROJECTS_SYNC_KEY);
+      if (prevProj) {
+        setShared(AGY_PROJECTS_SYNC_KEY, { ...prevProj, seq: (prevProj.seq ?? 0) + 1, prefs: renamedPrefs.prefs });
+      }
+    }
   }
   const presetNames = listAgyPresets(newText);
   const storedLast = readLast();
@@ -315,6 +339,67 @@ export async function chooseDownloadFolder() {
   return picked ? normalizeFolder(picked) : null;
 }
 
+export async function chooseProjectFolder() {
+  if (checking()) return null;
+  const picked = await pickFolder({ prompt: "Add project folder" });
+  return picked ? normalizeFolder(picked) : null;
+}
+
+export function liveAgyProjectsSync() {
+  return shared(AGY_PROJECTS_SYNC_KEY) ?? null;
+}
+
+export async function readProjectPrefs() {
+  return parseProjectPrefs((await readText(projectPrefsPath())) ?? "");
+}
+
+export async function writeProjectPrefs(prefs) {
+  await writeText(projectPrefsPath(), serializeProjectPrefs(prefs));
+}
+
+export async function readLocalAgyProjects() {
+  if (checking()) return [];
+  const result = await execCmd("powershell", ["-NoProfile", "-Command", buildListAgyProjectsScript(localAgyProjectsRoot())], 15000);
+  if (result.code !== 0) throw new Error(cleanPsError(result.stderr) || "Could not load agy projects");
+  return parseListAgyProjectsOutput(result.stdout);
+}
+
+function publishAgyProjectsSync(projects, prefs) {
+  const prevSeq = shared(AGY_PROJECTS_SYNC_KEY)?.seq ?? 0;
+  setShared(AGY_PROJECTS_SYNC_KEY, { seq: prevSeq + 1, projects, prefs });
+}
+
+export async function saveLocalAgyProject(project) {
+  const text = formatAgyProjectFile(project);
+  await writeText(localAgyProjectPath(project.id), text);
+  const recent = await readRecentFile();
+  const updatedRecent = updateRecentProject(recent, project.id, project.name);
+  if (updatedRecent.changed) await writeRecentFile(updatedRecent.list);
+  const [projects, prefs] = await Promise.all([readLocalAgyProjects(), readProjectPrefs()]);
+  publishAgyProjectsSync(projects, prefs);
+  return { projects, prefs };
+}
+
+export async function deleteLocalAgyProject(projectId) {
+  const id = String(projectId ?? "").trim();
+  if (id === "") return { projects: await readLocalAgyProjects(), prefs: await readProjectPrefs() };
+  const result = await execCmd("powershell", ["-NoProfile", "-Command", buildDeleteAgyProjectScript(localAgyProjectPath(id))], 15000);
+  if (result.code !== 0) throw new Error(cleanPsError(result.stderr) || "Could not delete project");
+  const prefs = removeProjectPref(await readProjectPrefs(), id);
+  await writeProjectPrefs(prefs);
+  const recent = await readRecentFile();
+  const updatedRecent = updateRecentProject(recent, id, "");
+  if (updatedRecent.changed) await writeRecentFile(updatedRecent.list);
+  const storedLast = readLast();
+  const localLast = readMachineLast(storedLast, null);
+  if (localLast?.agyProjectId === id) {
+    writeLast(writeMachineLast(storedLast, null, { ...localLast, agyProjectId: "" }));
+  }
+  const projects = await readLocalAgyProjects();
+  publishAgyProjectsSync(projects, prefs);
+  return { projects, prefs };
+}
+
 export async function statRemoteFile(remotePath, machine) {
   if (checking()) return null;
   const on = normalizeMachine(machine);
@@ -391,7 +476,13 @@ async function prepareAgy(choice, models, env, machine) {
     settingsFile = joinPath(env.dataRoot, "agy-settings", agySessionSettingsFileName(json));
     await writeMachineText(settingsFile, json, machine);
   }
-  return agyArgv({ preset: choice.preset, presetDir, model: config.mode === "single" ? config.model : "default", settingsFile });
+  return agyArgv({
+    preset: choice.preset,
+    presetDir,
+    model: config.mode === "single" ? config.model : "default",
+    settingsFile,
+    projectId: !machine ? (choice.projectId ?? "") : "",
+  });
 }
 
 export async function prepareLaunch(choice, models) {
@@ -432,7 +523,8 @@ export function launch(choice, target, models, cx) {
     const before = new Set(panes().map((p) => p.pane));
     const folder = normalizedChoice.folder;
     const matchingSpace = focusedSpaceForMachine(spaces(), focused(), machine);
-    const { command, args } = launchCommand({ target, folder, argv, machine, matchingSpace });
+    const spaceName = !machine && normalizedChoice.agent === "agy" ? (normalizedChoice.projectName ?? "") : "";
+    const { command, args } = launchCommand({ target, folder, argv, machine, matchingSpace, spaceName });
     run(command, args);
     try {
       if (!(await renameNewPane(before, label, machine, cx))) {
@@ -440,6 +532,15 @@ export function launch(choice, target, models, cx) {
         notify({ title: "APSam", body: `Started ${label}, but its pane did not appear within ${secs} s, so it has no name.`, level: "warning" });
       }
       await writeRecentFile(addRecent(await readRecentFile(), normalizedChoice));
+      if (!machine && normalizedChoice.agent === "agy" && normalizedChoice.projectId) {
+        const nextPrefs = updateProjectPref(await readProjectPrefs(), normalizedChoice.projectId, {
+          preset: normalizedChoice.preset,
+          agyConfig: normalizedChoice.agyConfig,
+        });
+        await writeProjectPrefs(nextPrefs);
+        const prev = shared(AGY_PROJECTS_SYNC_KEY);
+        if (prev) publishAgyProjectsSync(prev.projects, nextPrefs);
+      }
     } catch (error) {
       notify({ title: "APSam", body: `Started ${label}, but Recent was not updated: ${error.message}`, level: "warning" });
     }

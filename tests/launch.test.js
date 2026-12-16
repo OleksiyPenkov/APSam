@@ -228,3 +228,17 @@ test('isHomeFolderInput and resolveLaunchFolder fall back to home when no folder
   assert.equal(resolveLaunchFolder('D:\\APS\\APSam', 'D:\\APS\\APSam', 'C:\\Users\\Admin'), 'D:\\APS\\APSam');
   assert.equal(resolveLaunchFolder('D:\\APS', '', 'C:\\Users\\Admin'), 'D:\\APS');
 });
+
+test('agyArgv adds --project and launchCommand accepts custom spaceName', () => {
+  assert.deepEqual(
+    agyArgv({ preset: 'Scientist', presetDir: 'C:\\p\\Scientist', model: 'default', settingsFile: '', projectId: 'proj-1' }),
+    ['agy', '--project', 'proj-1', '--add-dir', 'C:\\p\\Scientist'],
+  );
+  assert.deepEqual(
+    launchCommand({ target: 'space', folder: 'D:\\Publications\\XRR', argv: ['agy', '--project', 'proj-1'], spaceName: 'XRR Study' }),
+    {
+      command: 'space.new',
+      args: { name: 'XRR Study', folder: 'D:\\Publications\\XRR', argv: ['agy', '--project', 'proj-1'], machine: '', focus: true },
+    },
+  );
+});

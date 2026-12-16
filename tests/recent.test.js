@@ -9,6 +9,7 @@ import {
   suggestFolders,
   recentEntryKey,
   renameRecentPresets,
+  updateRecentProject,
   RECENT_LIMIT,
 } from '../mod/apsam/lib/recent.js';
 
@@ -134,4 +135,27 @@ test('renameRecentPresets updates only matching local agy entries', () => {
   assert.equal(res.list[1].preset, 'OldRole');
   assert.equal(res.list[2].preset, 'OldRole');
   assert.equal(res.list[3].preset, 'KeepRole');
+});
+
+test('Recent preserves local agy projectId/projectName and updates on rename/delete', () => {
+  let list = [];
+  list = addRecent(list, agy('D:\\Pub\\XRR', 'Basic'));
+  list = addRecent(list, { ...agy('D:\\Pub\\XRR', 'Scientist'), projectId: 'p1', projectName: 'XRR' });
+  list = addRecent(list, { ...omp('D:\\Pub\\XRR', 'fast'), projectId: 'p1', projectName: 'Ignored' });
+  assert.equal(list.length, 2);
+  assert.equal('projectId' in list[0], false);
+  assert.equal(list[1].projectId, 'p1');
+  assert.equal(list[1].projectName, 'XRR');
+
+  const reloaded = parseRecent(serializeRecent(list));
+  assert.deepEqual(reloaded, list);
+
+  const renamed = updateRecentProject(reloaded, 'p1', 'XRR 2026');
+  assert.equal(renamed.changed, true);
+  assert.equal(renamed.list[1].projectName, 'XRR 2026');
+
+  const cleared = updateRecentProject(renamed.list, 'p1', '');
+  assert.equal(cleared.changed, true);
+  assert.equal(cleared.list.length, 1);
+  assert.equal('projectId' in cleared.list[0], false);
 });

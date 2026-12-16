@@ -11,8 +11,10 @@ export function ompArgv(preset, overlayPath) {
   return isDefaultPreset(preset) ? ['omp'] : ['omp', '--config', overlayPath];
 }
 
-export function agyArgv({ preset, presetDir, model, settingsFile }) {
+export function agyArgv({ preset, presetDir, model, settingsFile, projectId = '' }) {
   const argv = ['agy'];
+  const project = String(projectId ?? '').trim();
+  if (project !== '') argv.push('--project', project);
   if (!isDefaultPreset(preset)) argv.push('--add-dir', presetDir);
   const settings = String(settingsFile ?? '').trim();
   if (settings !== '') argv.push('--settings', settings);
@@ -87,12 +89,13 @@ export function resolveLaunchTarget(target, matchingSpace) {
   return 'space';
 }
 
-export function launchCommand({ target, folder, argv, machine = null, localSpace = null, matchingSpace = undefined }) {
+export function launchCommand({ target, folder, argv, machine = null, localSpace = null, matchingSpace = undefined, spaceName = '' }) {
   const m = normalizeMachine(machine);
   const targetSpace = matchingSpace !== undefined ? matchingSpace : (m === null ? localSpace : null);
   const effective = resolveLaunchTarget(target, targetSpace);
   if (effective === 'space') {
-    return { command: 'space.new', args: { name: folderName(folder), folder, argv, machine: m ?? '', focus: true } };
+    const name = String(spaceName ?? '').trim() || folderName(folder);
+    return { command: 'space.new', args: { name, folder, argv, machine: m ?? '', focus: true } };
   }
   if (effective === 'tab') {
     return { command: 'tab.new', args: { space: targetSpace.id, folder, argv, focus: true } };

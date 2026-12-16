@@ -30,6 +30,7 @@ import {
   agyConfigSummaryLabel,
 } from "./lib/agyModels.js";
 import { applyAgyPresetRenamesToName, agyPresetConfigForName } from "./lib/agyPresets.js";
+import { findAgyProject } from "./lib/agyProjects.js";
 import {
   readOmpPresets,
   readAgyPresets,
@@ -46,8 +47,12 @@ import {
   listSubfolders,
   localHomeFolder,
   resolveMachineEnv,
+  readLocalAgyProjects,
+  readProjectPrefs,
+  liveAgyProjectsSync,
 } from "./adapter.js";
 import { openAgyPresetEditor } from "./view-agy-presets.js";
+import { openAgyProjectsEditor } from "./view-agy-projects.js";
 
 const TARGETS = [
   ["space", "New space", "plus"],
@@ -87,6 +92,7 @@ function initialChoice() {
       ompPreset: prefill.agent === "omp" ? prefill.preset : last.ompPreset ?? "default",
       agyPreset: prefill.agent === "agy" ? prefill.preset : last.agyPreset ?? "default",
       agyConfig: prefill.agent === "agy" ? prefill.agyConfig : last.agyConfig ?? defaultAgyConfig(),
+      agyProjectId: prefill.agent === "agy" && !machine ? String(prefill.projectId ?? "") : "",
       target: "space",
     };
   }
@@ -98,6 +104,7 @@ function initialChoice() {
     ompPreset: last.ompPreset ?? "default",
     agyPreset: last.agyPreset ?? "default",
     agyConfig: last.agyConfig ?? defaultAgyConfig(),
+    agyProjectId: !machine ? String(last.agyProjectId ?? "") : "",
     target: resolveLaunchTarget(last.target, focusedSpaceForMachine(spaces(), focused(), machine)),
   };
 }
@@ -110,6 +117,10 @@ export class LaunchView {
     this.agent = start.agent;
     this.ompPreset = start.ompPreset;
     this.agyPreset = start.agyPreset;
+    this.agyProjectId = start.agyProjectId;
+    this.agyProjects = [];
+    this.projectPrefs = {};
+    this.seenAgyProjectsSyncSeq = liveAgyProjectsSync()?.seq ?? 0;
     this.target = start.target;
     this.mode = normalizeAgyConfig(start.agyConfig).mode;
     this.startConfig = normalizeAgyConfig(start.agyConfig);
@@ -191,6 +202,24 @@ export class LaunchView {
       }
       cx.notify();
     });
+    if (!machine) {
+      cx.spawn(async (cx) => {
+        try {
+          const [projects, prefs] = await Promise.all([readLocalAgyProjects(), readProjectPrefs()]);
+          if (this.machineSeq !== seq) return;
+          this.agyProjects = projects;
+          this.projectPrefs = prefs;
+          if (this.agyProjectId && !findAgyProject(projects, this.agyProjectId)) {
+            this.agyProjectId = "";
+          }
+        } catch {}
+        cx.notify();
+      });
+    } else {
+      this.agyProjects = [];
+      this.projectPrefs = {};
+      this.agyProjectId = "";
+    }
     this.initBrowser(cx, initialFolder, seq, machine);
     if (this.agent === "agy") this.loadModels(cx, seq, machine);
   }
@@ -206,6 +235,7 @@ export class LaunchView {
     this.agent = last.agent ?? this.agent;
     this.ompPreset = last.ompPreset ?? "default";
     this.agyPreset = last.agyPreset ?? "default";
+    this.agyProjectId = this.machine ? "" : String(last.agyProjectId ?? "");
     this.startConfig = normalizeAgyConfig(last.agyConfig);
     this.mode = this.startConfig.mode;
     this.target = resolveLaunchTarget(last.target, focusedSpaceForMachine(spaces(), focused(), this.machine));
@@ -467,6 +497,28 @@ export class LaunchView {
     this.applyAgyConfig(agyPresetConfigForName(this.agyPresets.configs, name));
   }
 
+  selectedAgyProject() {
+    if (this.agent !== "agy" || this.machine || !this.agyProjectId) return null;
+    return findAgyProject(this.agyProjects, this.agyProjectId);
+  }
+
+  selectAgyProject(projectId, cx) {
+    this.agyProjectId = String(projectId ?? "");
+    this.openMenu = null;
+    const proj = this.selectedAgyProject();
+    if (proj) {
+      const pref = this.projectPrefs[proj.id];
+      if (pref) {
+        this.agyPreset = listedPreset(this.agyPresets.presets, pref.preset);
+        this.applyAgyConfig(pref.agyConfig);
+      }
+      if (proj.folders.length > 0) {
+        this.navigate(proj.folders[0], "new", cx);
+      }
+    }
+    cx.notify();
+  }
+
   variantId(role) {
     const [f, v] = this.pick[role];
     return this.families[f]?.variants[v]?.id ?? "";
@@ -479,13 +531,19 @@ export class LaunchView {
   }
 
   choice() {
-    return {
+    const project = this.selectedAgyProject();
+    const base = {
       machine: this.machine,
       folder: resolveLaunchFolder(this.folderText, this.browser.current(), this.machineHome),
       agent: this.agent,
       preset: this.agent === "agy" ? this.agyPreset : this.ompPreset,
       agyConfig: this.agent === "agy" ? this.currentConfig() : defaultAgyConfig(),
     };
+    if (project) {
+      base.projectId = project.id;
+      base.projectName = project.name;
+    }
+    return base;
   }
 
   selectedMachineUnavailable() {
@@ -543,6 +601,7 @@ export class LaunchView {
             ompPreset: this.ompPreset,
             agyPreset: this.agyPreset,
             agyConfig: this.currentConfig(),
+            agyProjectId: this.machine ? "" : this.agyProjectId,
             target: this.target,
           }),
         );
@@ -778,23 +837,97 @@ export class LaunchView {
       .rounded(10)
       .border_1()
       .border_color(t.border)
-      .bg(t.surface)
-      .child(
+      .bg(t.surface);
+
+    if (this.agent === "agy" && !this.machine) {
+      const activeProject = this.selectedAgyProject();
+      const projectItems = [
+        ["", "None (folder only)"],
+        ...this.agyProjects.map((p) => [p.id, `${p.name} (${p.folders.length})`]),
+      ];
+      const projectLabel = activeProject ? `${activeProject.name} (${activeProject.folders.length})` : "None (folder only)";
+      card.child(
         v_flex()
           .px(14)
           .py(10)
-          .gap(6)
+          .gap(4)
+          .border_b(1)
+          .border_color(t.border)
           .child(
             h_flex()
               .w_full()
               .gap(12)
               .items_center()
               .justify_between()
-              .child(div().flex_none().text_size(12.5).text_color(t.muted).child(this.agent === "agy" ? "Plugin preset" : "Model preset"))
-              .child(presetRowControl),
+              .child(div().flex_none().text_size(12.5).text_color(t.muted).child("Project"))
+              .child(
+                h_flex()
+                  .gap(6)
+                  .items_center()
+                  .child(
+                    this.dropdown(
+                      "project",
+                      projectLabel,
+                      projectItems,
+                      activeProject?.id ?? "",
+                      (val, cx) => this.selectAgyProject(val, cx),
+                      t,
+                      220,
+                    ).w(220),
+                  )
+                  .child(
+                    h_flex()
+                      .id("manage-agy-projects")
+                      .h(28)
+                      .px(9)
+                      .items_center()
+                      .rounded(7)
+                      .border_1()
+                      .border_color(t.input)
+                      .bg(t.raised)
+                      .text_size(12)
+                      .text_color(t.foreground)
+                      .cursor_pointer()
+                      .tooltip("Create or edit agy projects")
+                      .hover((s) => s.bg(t.hover))
+                      .on_click((_e, cx) => {
+                        this.closeMenu();
+                        cx.notify();
+                        openAgyProjectsEditor({ initialProjectId: this.agyProjectId });
+                      })
+                      .child("Manage…"),
+                  ),
+              ),
           )
-          .when(presets.problem !== "", (el) => el.child(div().text_size(11.5).text_color(t.ansi3).child(presets.problem))),
+          .when(Boolean(activeProject) && activeProject.folders.length > 0, (el) =>
+            el.child(
+              div()
+                .text_size(11)
+                .truncate()
+                .text_color(t.dim)
+                .tooltip(activeProject.folders.join("\n"))
+                .child(activeProject.folders.join(" · ")),
+            ),
+          ),
       );
+    }
+
+    card.child(
+      v_flex()
+        .px(14)
+        .py(10)
+        .gap(6)
+        .child(
+          h_flex()
+            .w_full()
+            .gap(12)
+            .items_center()
+            .justify_between()
+            .child(div().flex_none().text_size(12.5).text_color(t.muted).child(this.agent === "agy" ? "Plugin preset" : "Model preset"))
+            .child(presetRowControl),
+        )
+        .when(presets.problem !== "", (el) => el.child(div().text_size(11.5).text_color(t.ansi3).child(presets.problem))),
+    );
 
     if (this.agent !== "agy") return card;
 
@@ -1028,7 +1161,7 @@ export class LaunchView {
     const choice = this.choice();
     const modelLabel = this.agent === "agy" ? agyConfigSummaryLabel(this.models, choice.agyConfig) : "";
     const folderLabel = isHomeFolderInput(this.folderText) ? "~" : folderName(choice.folder);
-    const summaryText = [this.machine, folderLabel, paneLabel(choice, modelLabel)].filter(Boolean).join(" · ");
+    const summaryText = [this.machine, choice.projectName || folderLabel, paneLabel(choice, modelLabel)].filter(Boolean).join(" · ");
     const targetHint =
       currentSpace && !hasMatchingSpace
         ? `Focused space is on ${machineLabel(currentSpace.machine)} · opens new space`
@@ -1261,6 +1394,17 @@ export class LaunchView {
           applyAgyPresetRenamesToName(this.agyPreset, sync.renames),
         );
         this.selectAgyPreset(nextPreset);
+      }
+    }
+    const projSync = liveAgyProjectsSync();
+    if (projSync && projSync.seq !== this.seenAgyProjectsSyncSeq) {
+      this.seenAgyProjectsSyncSeq = projSync.seq;
+      if (!this.machine) {
+        if (Array.isArray(projSync.projects)) this.agyProjects = projSync.projects;
+        if (projSync.prefs && typeof projSync.prefs === "object") this.projectPrefs = projSync.prefs;
+        if (this.agyProjectId && !findAgyProject(this.agyProjects, this.agyProjectId)) {
+          this.agyProjectId = "";
+        }
       }
     }
     const t = theme();
